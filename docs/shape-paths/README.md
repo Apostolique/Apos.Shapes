@@ -36,7 +36,7 @@ _sb.End();
 
 A path can hold any number of outlines. Call `MoveTo` again to start the next one. A fill treats every outline as closed, whether or not you called `Close`.
 
-`ArcTo` takes an arc the way SVG writes one: the two radii of an ellipse, how far it's turned, which of the two ways around to go, and where to end. `Bounds` gives the box the whole outline covers, curves included.
+`ArcTo` takes an arc the way SVG writes one: the two radii of an ellipse, how far it's turned, which of the two ways around to go, and where to end.
 
 ## Fill rules
 
@@ -98,7 +98,34 @@ To skew a path, or to move its points for good, call `Transform` with a `Matrix`
 
 The first draw after a change prepares the fill, and that's the expensive part. A path you only move, turn, scale or recolor pays it once. A path you edit pays it again on the next draw, so you can animate the outline itself by calling `Clear` and building it again every frame, though that frame pays for the bake. Keep the paths that don't change apart from the ones that do.
 
+To pay it before the first frame instead, call `Prepare` once the path is built, on a loading screen or another thread:
+
+```csharp
+_heart.Close();
+_heart.Prepare();
+```
+
 One path can be drawn by any number of batches, from any thread. Don't change it while another thread is drawing it.
+
+## Bounds and points
+
+`Measure.Path` gives the box a path covers once it's drawn, with the same position, rotation, scale and origin you draw it with. Pass the stroke's thickness, join and miter limit when you stroke it, since a sharp miter reaches past the stroke. Like every other measure it needs no batch, so a camera can cull with it:
+
+```csharp
+RectangleF box = Measure.Path(_heart, new Vector2(210, 120), 8f, rotation: 0.5f, scale: new Vector2(0.5f), origin: middle);
+```
+
+`Bounds` is the same box in the path's own units, before any of that.
+
+`Flatten` hands back one outline as the points of a polyline that follows it, the same one a stroke follows. `OutlineCount` says how many there are and `IsClosed` whether `Close` ended one. That's handy for collisions and physics shapes:
+
+```csharp
+var points = new List<Vector2>();
+for (int i = 0; i < _heart.OutlineCount; i++) {
+    _heart.Flatten(i, points);
+    // Feed the points to your physics engine.
+}
+```
 
 ## Curve accuracy
 

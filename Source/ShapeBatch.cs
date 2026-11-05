@@ -3396,7 +3396,7 @@ namespace Apos.Shapes {
             if (scale.X == 0f || scale.Y == 0f) return;
             PathFill? f = path.Fill();
             if (f == null) return;
-            Vector2 pen = OutlineToWorld(f.Center, position, scale, origin, sin, cos);
+            Vector2 pen = ShapePath.ToWorld(f.Center, position, scale, origin, sin, cos);
             Vector2 reach = scale * f.Unit;
             // A quad whose corners a float can't hold would draw garbage across the screen.
             if (!float.IsFinite(pen.X) || !float.IsFinite(pen.Y) || !float.IsFinite(reach.X * 4f) || !float.IsFinite(reach.Y * 4f)) return;
@@ -3413,16 +3413,10 @@ namespace Apos.Shapes {
                 Vector2[] line = lines.Lines[i];
                 Span<Vector2> pts = Scratch(ref _outlinePoints, line.Length);
                 for (int j = 0; j < line.Length; j++) {
-                    pts[j] = OutlineToWorld(line[j], position, scale, origin, sin, cos);
+                    pts[j] = ShapePath.ToWorld(line[j], position, scale, origin, sin, cos);
                 }
                 DrawPathUniform(pts, radius, paint, paint, 0f, join, cap, cap, miterLimit, aaSize, lines.Closed[i], dash, miterBevel);
             }
-        }
-
-        private static Vector2 OutlineToWorld(Vector2 p, Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos) {
-            float x = p.X * scale.X - origin.X;
-            float y = p.Y * scale.Y - origin.Y;
-            return new Vector2(position.X + x * cos - y * sin, position.Y + x * sin + y * cos);
         }
 
         /// <summary>

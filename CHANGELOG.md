@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `ShapePath` holds outlines of lines, quadratic and cubic curves, and arcs.
 - `FillPath`, `BorderPath` and `DrawPath` draw a `ShapePath` with a position, rotation, scale and origin, filled nonzero or even-odd.
+- `ShapePath.Prepare` bakes a path ahead of its first draw, and `ShapePath.Flatten` hands back an outline as a polyline.
+- `Measure.Path` measures a drawn `ShapePath`.
 
 ## [0.10.1] - 2026-11-10
 

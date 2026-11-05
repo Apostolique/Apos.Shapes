@@ -246,6 +246,51 @@ namespace Apos.Shapes {
             return copy;
         }
 
+        /// <summary>
+        /// How many outlines the path holds. A <see cref="MoveTo"/> that nothing was added after
+        /// doesn't count.
+        /// </summary>
+        public int OutlineCount => _open >= 0 && _quads.Count == _open ? _starts.Count - 1 : _starts.Count;
+
+        /// <summary>Whether <see cref="Close"/> ended the given outline, which joins its ends when it's stroked.</summary>
+        /// <param name="outline">Which outline, from 0 up to <see cref="OutlineCount"/>.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="outline"/> isn't one of the path's outlines.</exception>
+        public bool IsClosed(int outline) {
+            CheckOutline(outline);
+            return _closed[outline];
+        }
+
+        /// <summary>
+        /// One outline as the points of a polyline that follows it, the same one a stroke follows.
+        /// A closed outline doesn't repeat its first point at the end. Handy for collisions, hit
+        /// tests and physics shapes.
+        /// </summary>
+        /// <param name="outline">Which outline, from 0 up to <see cref="OutlineCount"/>.</param>
+        /// <param name="into">Cleared, then filled with the points.</param>
+        /// <param name="tolerance">How far the polyline may stray from the curves, in the path's own units. Null uses <see cref="Tolerance"/>.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="outline"/> isn't one of the path's outlines.</exception>
+        public void Flatten(int outline, List<Vector2> into, float? tolerance = null) {
+            ArgumentNullException.ThrowIfNull(into);
+            CheckOutline(outline);
+            FlattenOutline(outline, into, tolerance ?? Tolerance);
+            if (_closed[outline] && into.Count > 1 && into[^1] == into[0]) into.RemoveAt(into.Count - 1);
+        }
+
+        /// <summary>
+        /// Prepares the fill and the stroke now instead of on the next draw, which is where the
+        /// cost of a change is paid otherwise. Call it on a loading screen or another thread so
+        /// the first frame that draws the path doesn't stall.
+        /// </summary>
+        public void Prepare() {
+            Fill();
+            Lines();
+        }
+
+        private void CheckOutline(int outline) {
+            if ((uint)outline >= (uint)OutlineCount) throw new ArgumentOutOfRangeException(nameof(outline));
+        }
+
         // Each curve is held to this fraction of its own size when no tolerance was given.
         internal const float RelativeTolerance = 0.001f;
 
@@ -269,8 +314,6 @@ namespace Apos.Shapes {
         private int _linesVersion = -1;
         private PathLines? _lines;
 
-        internal int OutlineCount => _starts.Count;
-        internal bool IsClosed(int outline) => _closed[outline];
         internal int QuadCount(int outline) => outline == _starts.Count - 1 && _open >= 0 ? _quads.Count - _open : _counts[outline];
         internal PathQuad Quad(int outline, int i) => _quads[_starts[outline] + i];
 
@@ -379,6 +422,31 @@ namespace Apos.Shapes {
             return true;
         }
 
+        // A point of the path put into the world the way the draw calls put it: scaled, moved by
+        // the origin, turned and moved to the position.
+        internal static Vector2 ToWorld(Vector2 p, Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos) {
+            float x = p.X * scale.X - origin.X;
+            float y = p.Y * scale.Y - origin.Y;
+            return new Vector2(position.X + x * cos - y * sin, position.Y + x * sin + y * cos);
+        }
+
+        // The box of the curves once they're in the world. An affine map takes a quadratic to a
+        // quadratic, so this is as tight as the box in the path's own units.
+        internal bool WorldBox(Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos, out Vector2 min, out Vector2 max) {
+            min = new Vector2(float.MaxValue, float.MaxValue);
+            max = new Vector2(float.MinValue, float.MinValue);
+            foreach (PathQuad q in _quads) {
+                Vector2 p1 = ToWorld(q.P1, position, scale, origin, sin, cos);
+                Vector2 p2 = ToWorld(q.P2, position, scale, origin, sin, cos);
+                Vector2 p3 = ToWorld(q.P3, position, scale, origin, sin, cos);
+                min = Vector2.Min(min, Vector2.Min(p1, p3));
+                max = Vector2.Max(max, Vector2.Max(p1, p3));
+                GrowAxis(p1.X, p2.X, p3.X, ref min.X, ref max.X);
+                GrowAxis(p1.Y, p2.Y, p3.Y, ref min.Y, ref max.Y);
+            }
+            return min.X <= max.X;
+        }
+
         private static void GrowAxis(float a, float b, float c, ref float lo, ref float hi) {
             float den = a - 2f * b + c;
             if (den == 0f) return;
@@ -393,7 +461,7 @@ namespace Apos.Shapes {
         // One outline as a polyline no further than tol from it. A quadratic split into k pieces
         // divides its second difference by k^2, and half that difference is how far a quadratic
         // strays from its own chord.
-        internal void Flatten(int outline, List<Vector2> into, float? tol) {
+        private void FlattenOutline(int outline, List<Vector2> into, float? tol) {
             into.Clear();
             int start = _starts[outline];
             int count = QuadCount(outline);
@@ -481,7 +549,7 @@ namespace Apos.Shapes {
                     var closed = new List<bool>();
                     var buffer = new List<Vector2>();
                     for (int i = 0; i < _starts.Count; i++) {
-                        Flatten(i, buffer, Tolerance);
+                        FlattenOutline(i, buffer, Tolerance);
                         if (buffer.Count < 2) continue;
                         lines.Add(buffer.ToArray());
                         closed.Add(_closed[i]);

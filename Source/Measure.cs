@@ -192,6 +192,45 @@ namespace Apos.Shapes {
             return PathCore(points, default, default, radius, join, cap, capEnd ?? cap, miterLimit, closed);
         }
 
+        /// <summary>
+        /// Bounds of FillPath, BorderPath and DrawPath on a <see cref="ShapePath"/>, drawn with the
+        /// same position, rotation, scale and origin. Leave the thickness at 0 for FillPath. The
+        /// join style and the miter limit are asked for because a sharp miter runs a long way past
+        /// the stroke.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+        public static RectangleF Path(ShapePath path, Vector2 position, float thickness = 0f, float rotation = 0f, Vector2? scale = null, Vector2 origin = default, PathJoin join = PathJoin.Round, PathCap cap = PathCap.Round, float miterLimit = 4f) {
+            ArgumentNullException.ThrowIfNull(path);
+            Vector2 s = scale ?? Vector2.One;
+            (float sin, float cos) = MathF.SinCos(rotation);
+            Bounds bb = default;
+            if (path.WorldBox(position, s, origin, sin, cos, out Vector2 min, out Vector2 max)) {
+                bb.Add(min);
+                bb.Add(max);
+            }
+            float radius = thickness * 0.5f;
+            if (!(radius > 0f)) return bb;
+
+            // The stroke follows the same polylines the draw call strokes, put into the world the
+            // same way, so the two can't disagree about where its joints are.
+            PathLines lines = path.Lines();
+            for (int i = 0; i < lines.Lines.Length; i++) {
+                Vector2[] line = lines.Lines[i];
+                Vector2[] pts = ArrayPool<Vector2>.Shared.Rent(line.Length);
+                try {
+                    for (int j = 0; j < line.Length; j++) pts[j] = ShapePath.ToWorld(line[j], position, s, origin, sin, cos);
+                    RectangleF r = PathCore(pts.AsSpan(0, line.Length), default, default, radius, join, cap, cap, miterLimit, lines.Closed[i]);
+                    if (r.Width > 0f || r.Height > 0f) {
+                        bb.Add(new Vector2(r.Left, r.Top));
+                        bb.Add(new Vector2(r.Right, r.Bottom));
+                    }
+                } finally {
+                    ArrayPool<Vector2>.Shared.Return(pts);
+                }
+            }
+            return bb;
+        }
+
         /// <summary>Bounds of the DrawPath overload that takes a radius per point.</summary>
         public static RectangleF Path(ReadOnlySpan<Vector2> points, ReadOnlySpan<float> radii, PathJoin join = PathJoin.Round, PathCap cap = PathCap.Round, PathCap? capEnd = null, float miterLimit = 4f, bool closed = false) {
             return PathCore(points, default, radii, 0f, join, cap, capEnd ?? cap, miterLimit, closed);

@@ -204,5 +204,70 @@ namespace Apos.Shapes.Tests {
             Assert.True(p.IsEmpty);
             Assert.Null(p.Fill());
         }
+        [Fact]
+        public void OutlineCount_LeavesOutAMoveToWithNothingAfterIt() {
+            ShapePath p = Box(0, 0, 10, 10);
+            p.MoveTo(new Vector2(50, 50));
+
+            Assert.Equal(1, p.OutlineCount);
+            Assert.Throws<ArgumentOutOfRangeException>(() => p.IsClosed(1));
+        }
+
+        [Fact]
+        public void Flatten_ClosedOutline_DoesNotRepeatItsFirstPoint() {
+            var points = new List<Vector2>();
+            Box(0, 0, 10, 10).Flatten(0, points);
+
+            Assert.Equal(new[] { new Vector2(0, 0), new Vector2(10, 0), new Vector2(10, 10), new Vector2(0, 10) }, points);
+        }
+
+        [Fact]
+        public void Prepare_BakesBeforeTheFirstDraw() {
+            ShapePath p = Box(0, 0, 10, 10);
+            p.Prepare();
+            PathFill? baked = p.Fill();
+
+            Assert.NotNull(baked);
+            Assert.Same(baked, p.Fill());
+        }
+
+        [Fact]
+        public void Measure_Fill_FollowsPositionScaleRotationAndOrigin() {
+            ShapePath p = Box(0, 0, 10, 20);
+
+            Assert.Equal(new RectangleF(100, 50, 20, 20), Measure.Path(p, new Vector2(100, 50), scale: new Vector2(2f, 1f)));
+            // A quarter turn around the box's own middle, which is (5, 10) before the turn.
+            RectangleF turned = Measure.Path(p, new Vector2(5, 10), rotation: MathF.PI / 2f, origin: new Vector2(5, 10));
+            Assert.Equal(-5f, turned.X, 0.001f);
+            Assert.Equal(5f, turned.Y, 0.001f);
+            Assert.Equal(20f, turned.Width, 0.001f);
+            Assert.Equal(10f, turned.Height, 0.001f);
+        }
+
+        [Fact]
+        public void Measure_Fill_IsTightAroundCurves() {
+            RectangleF b = Measure.Path(Circle(10f), Vector2.Zero, rotation: 0.7f);
+
+            Assert.Equal(-10f, b.X, 0.05f);
+            Assert.Equal(20f, b.Width, 0.05f);
+        }
+
+        [Fact]
+        public void Measure_Stroke_AgreesWithThePolylineMeasure() {
+            var p = new ShapePath();
+            p.MoveTo(new Vector2(0, 0));
+            p.LineTo(new Vector2(40, 0));
+            p.LineTo(new Vector2(0, 10));
+
+            RectangleF path = Measure.Path(p, new Vector2(5, 5), 6f, join: PathJoin.Miter, cap: PathCap.Square, miterLimit: 8f);
+            RectangleF line = Measure.Path([new Vector2(5, 5), new Vector2(45, 5), new Vector2(5, 15)], 3f, PathJoin.Miter, PathCap.Square, miterLimit: 8f);
+
+            Assert.Equal(line, path);
+        }
+
+        [Fact]
+        public void Measure_Empty_IsEmpty() {
+            Assert.Equal(default, Measure.Path(new ShapePath(), new Vector2(10, 10), 4f));
+        }
     }
 }
