@@ -235,4 +235,4 @@ A hand minified file sometimes uses an `xlink:href` without declaring the `xlink
 
 ## Follow up
 
-[Textures](../textures/README.md), a guide that shows how to draw textures with the `ShapeBatch`.
+[Shape paths](../shape-paths/README.md), a guide that shows how to draw your own outlines with a `ShapePath`.

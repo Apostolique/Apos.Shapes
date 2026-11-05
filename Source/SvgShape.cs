@@ -1,4 +1,4 @@
-// One drawable out of an SVG, baked and ready for a quad.
+// One drawable out of an SVG, ready to draw.
 
 using System;
 using Microsoft.Xna.Framework;
@@ -8,16 +8,9 @@ namespace Apos.Shapes {
     // Kept in the document's own paint order, so drawing the list front to back is what stacks
     // the picture the way the file says.
     internal sealed class SvgShape {
-        // The filled area, or null when the element has no fill or its outline could not be
-        // baked. Its control points are relative to Origin, the same way a glyph's are relative
-        // to the pen.
-        internal BakedGlyph? Fill;
-        // Where the fill's own frame sits in the document's em frame.
-        internal Vector2 Origin;
-        // How much larger than the document's em the fill's own em is drawn. 1 unless the element
-        // was too wide to bake as is: it is baked shrunk to fit, and drawn at this scale so it
-        // lands where it was.
-        internal float FillScale = 1f;
+        // The filled area in the em frame with y down, or null when the element has no fill or
+        // nothing of it was left to fill.
+        internal ShapePath? Fill;
         internal Gradient FillPaint;
         internal bool HasFill;
         internal bool EvenOdd;

@@ -168,16 +168,6 @@ namespace Apos.Shapes {
         private readonly List<string> _skippedNames = new();
         private int _skipped;
 
-        // Design units the fill baker is fed. Any grid works, since the baker divides by the same
-        // number to get em units back; 2048 is what a TrueType font uses and keeps the integer
-        // band box from quantizing anything visible.
-        private const int Grid = 2048;
-        // How far out of the em square an element's own control points may reach. The curve
-        // texture holds them as fixed point over [-2, 2] on the KNI targets and the pad curve
-        // every short band list is filled out with sits at -1.5, so an element wider than this
-        // is baked shrunk to fit and drawn enlarged.
-        private const float EmReach = 1.2f;
-
         // A style element may come after the elements it styles, so its rules are gathered in a
         // pass of their own before anything is resolved.
         private void Load(Func<XmlReader> open, float tolerance, string message, string param) {
@@ -609,7 +599,7 @@ namespace Apos.Shapes {
             var min = new Vector2(float.MaxValue, float.MaxValue);
             var max = new Vector2(float.MinValue, float.MinValue);
             for (int i = 0; i < pending.Count; i++) {
-                SvgShape? shape = Build(pending[i], gradients, doc, u, new Vector2(vbX, vbY), vbW, vbH, i, viewport);
+                SvgShape? shape = Build(pending[i], gradients, doc, u, new Vector2(vbX, vbY), vbW, vbH, viewport);
                 if (shape == null) continue;
                 _shapes.Add(shape);
                 min = Vector2.Min(min, shape.Min);
@@ -730,7 +720,7 @@ namespace Apos.Shapes {
             int keepNames = _skippedNames.Count;
             foreach (Pending p in pending) {
                 SvgOutline o = Outline(p, 1f, 0f, 0f);
-                if (o.Quads.Count == 0) continue;
+                if (o.IsEmpty) continue;
                 o.DocBox(out Vector2 a, out Vector2 b);
                 min = Vector2.Min(min, a);
                 max = Vector2.Max(max, b);
@@ -799,9 +789,9 @@ namespace Apos.Shapes {
         }
 
         private SvgShape? Build(in Pending p, SvgGradients gradients, float tol, float u, Vector2 vbMin,
-                                float viewW, float viewH, int index, SvgClip? viewport) {
+                                float viewW, float viewH, SvgClip? viewport) {
             SvgOutline o = Outline(p, tol, viewW, viewH);
-            if (o.Quads.Count == 0) return null;
+            if (o.IsEmpty) return null;
             // Nothing downstream can be handed a coordinate that is not a number.
             if (!o.Finite) {
                 Drop("unbounded element");
@@ -813,8 +803,6 @@ namespace Apos.Shapes {
             Vector2 ToEm(Vector2 q) => new((q.X - vbMin.X) * inv, -(q.Y - vbMin.Y) * inv);
 
             var shape = new SvgShape();
-            Vector2 center = (docMin + docMax) * 0.5f;
-            shape.Origin = ToEm(center);
 
             SvgStyle style = p.Style;
             float fillAlpha = style.FillOpacity * style.Opacity;
@@ -834,9 +822,12 @@ namespace Apos.Shapes {
 
             if (filled) {
                 if (Paint(style.Fill, gradients, o, p.M, ToEm, viewW, viewH, fillAlpha, out Gradient g)) {
-                    shape.Fill = Bake(o, shape.Origin, u, vbMin, index, cuts, out float fillScale);
-                    if (shape.Fill != null) {
-                        shape.FillScale = fillScale;
+                    ShapePath? fill = FillPath(o, u, vbMin, cuts);
+                    if (fill == null) {
+                        Drop("oversized element");
+                    } else if (fill.Fill() != null) {
+                        // Baked now rather than on the first draw, since loading is where the cost is expected.
+                        shape.Fill = fill;
                         shape.HasFill = true;
                         shape.FillPaint = g;
                         shape.EvenOdd = style.EvenOdd;
@@ -860,7 +851,7 @@ namespace Apos.Shapes {
                         var points = new Vector2[buffer.Count];
                         for (int j = 0; j < buffer.Count; j++) points[j] = ToEm(buffer[j]);
                         lines.Add(points);
-                        closed.Add(o.Closed[i]);
+                        closed.Add(o.Closed(i));
                     }
                     if (lines.Count > 0) {
                         shape.HasStroke = true;
@@ -886,9 +877,9 @@ namespace Apos.Shapes {
             Vector2 b = ToEm(docMax);
             Vector2 lo = Vector2.Min(a, b);
             Vector2 hi = Vector2.Max(a, b);
-            if (shape.Fill != null) {
-                lo = Vector2.Min(lo, shape.Origin + shape.Fill.Min * shape.FillScale);
-                hi = Vector2.Max(hi, shape.Origin + shape.Fill.Max * shape.FillScale);
+            if (shape.Fill != null && shape.Fill.Box(out Vector2 fillMin, out Vector2 fillMax)) {
+                lo = Vector2.Min(lo, new Vector2(fillMin.X, -fillMax.Y));
+                hi = Vector2.Max(hi, new Vector2(fillMax.X, -fillMin.Y));
             }
             float pad = shape.HasStroke ? shape.StrokeRadius : 0f;
             shape.Min = lo - new Vector2(pad);
@@ -1100,147 +1091,21 @@ namespace Apos.Shapes {
             return true;
         }
 
-        // The element's fill through the glyph baker. Document units go to a pseudo design unit
-        // grid: divided by the viewBox height so one em is that height, y negated so the outline
-        // lands in the y up frame a glyph's does, moved so the element's own box is centered on
-        // its origin, and multiplied by the grid.
-        private BakedGlyph? Bake(SvgOutline o, Vector2 origin, float u, Vector2 vbMin, int index, List<SvgClip>? cuts,
-                                 out float fillScale) {
-            fillScale = 1f;
-            float k = Grid / u;
-            float ox = (vbMin.X * (1f / u) + origin.X) * Grid;
-            float oy = (vbMin.Y * (1f / u) - origin.Y) * Grid;
-            Vector2 Design(Vector2 q) => new(q.X * k - ox, oy - q.Y * k);
-
-            var contours = new List<List<GlyphCurve>>();
-            float lo = float.MaxValue, hi = float.MinValue, lox = float.MaxValue, hix = float.MinValue;
-            void Grow(Vector2 d) {
-                if (d.X < lox) lox = d.X;
-                if (d.X > hix) hix = d.X;
-                if (d.Y < lo) lo = d.Y;
-                if (d.Y > hi) hi = d.Y;
-            }
-
-            for (int s = 0; s < o.SubpathCount; s++) {
-                int start = o.Starts[s];
-                int count = o.Counts[s];
-                if (count == 0) continue;
-                var contour = new List<GlyphCurve>(count + 1);
-                Vector2 first = default, last = default;
-                for (int i = 0; i < count; i++) {
-                    SvgQuad q = o.Quads[start + i];
-                    Vector2 p1 = Design(q.P1);
-                    Vector2 p2 = Design(q.P2);
-                    Vector2 p3 = Design(q.P3);
-                    if (i == 0) first = p1;
-                    last = p3;
-                    Grow(p1);
-                    Grow(p2);
-                    Grow(p3);
-                    contour.Add(new GlyphCurve { P1 = p1, P2 = p2, P3 = p3 });
-                }
-                // Every subpath is closed for filling, whether or not a Z said so.
-                if (last != first) {
-                    contour.Add(new GlyphCurve { P1 = last, P2 = (last + first) * 0.5f, P3 = first });
-                }
-                contours.Add(contour);
-            }
-            // An outline too far out to hold in a float can't be cut either.
-            if (!float.IsFinite(lox) || !float.IsFinite(hix) || !float.IsFinite(lo) || !float.IsFinite(hi)) {
-                Drop("oversized element");
-                return null;
-            }
+        // The element's fill in the em frame with y down, which is the frame DrawSvg scales by the
+        // size it's drawn at. A clip with square corners is cut into the outline here, so it costs
+        // nothing when it draws. Null when the element is too big to draw: no size a drawing is drawn
+        // at shows something this many ems across, and cutting it would only cut float noise.
+        private static ShapePath? FillPath(SvgOutline o, float u, Vector2 vbMin, List<SvgClip>? cuts) {
+            ShapePath path = o.Path.Clone();
+            path.Transform(Matrix.CreateTranslation(-vbMin.X, -vbMin.Y, 0f) * Matrix.CreateScale(1f / u));
+            path.Box(out Vector2 min, out Vector2 max);
+            if (!(MathF.Max(max.X - min.X, max.Y - min.Y) < 1e30f)) return null;
             if (cuts != null) {
-                contours = Cut(contours, cuts, origin);
-                lo = lox = float.MaxValue;
-                hi = hix = float.MinValue;
-                foreach (List<GlyphCurve> contour in contours) {
-                    foreach (GlyphCurve c in contour) {
-                        Grow(c.P1);
-                        Grow(c.P2);
-                        Grow(c.P3);
-                    }
-                }
+                // A clip's center is in the em frame with y up, while its angle already turns the
+                // way y down does.
+                foreach (SvgClip clip in cuts) path.ClipTo(new Vector2(clip.Center.X, -clip.Center.Y), clip.Half, clip.Angle);
             }
-            if (contours.Count == 0) return null;
-
-            // An element reaching past the limit is baked shrunk about its center, which is the
-            // origin, and drawn enlarged by the same factor, so a wide drawing loses nothing.
-            float reach = Grid * EmReach;
-            float farthest = MathF.Max(MathF.Max(-lox, hix), MathF.Max(-lo, hi));
-            if (!float.IsFinite(farthest)) {
-                Drop("oversized element");
-                return null;
-            }
-            if (farthest > reach) {
-                float shrink = reach / farthest;
-                foreach (List<GlyphCurve> contour in contours) {
-                    for (int i = 0; i < contour.Count; i++) {
-                        GlyphCurve c = contour[i];
-                        c.P1 *= shrink;
-                        c.P2 *= shrink;
-                        c.P3 *= shrink;
-                        contour[i] = c;
-                    }
-                }
-                lox *= shrink;
-                hix *= shrink;
-                lo *= shrink;
-                hi *= shrink;
-                fillScale = 1f / shrink;
-            }
-
-            int x1 = (int)MathF.Floor(lox);
-            int y1 = (int)MathF.Floor(lo);
-            int x2 = (int)MathF.Ceiling(hix);
-            int y2 = (int)MathF.Ceiling(hi);
-
-            List<GlyphCurve> flat = Flatten(contours);
-            BakedGlyph whole = GlyphBake.Bake(flat, index, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.MaxCurves);
-            if (whole.Clamped > 0) whole = GlyphBake.Bake(flat, index, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.DenseCurves);
-            if (whole.Clamped > 0) {
-                whole.Tiles = GlyphBake.Tile(contours, index, x1, y1, x2, y2, Grid, whole.Clamped);
-            }
-            return whole;
-        }
-
-        // The outline cut to each clip in turn. The design grid is the em frame moved to the
-        // origin and scaled by Grid, so each clip is turned to line up with the axes, cut like a
-        // tile, and turned back.
-        private static List<List<GlyphCurve>> Cut(List<List<GlyphCurve>> contours, List<SvgClip> cuts, Vector2 origin) {
-            foreach (SvgClip clip in cuts) {
-                Vector2 half = clip.Half * Grid;
-                var result = new List<List<GlyphCurve>>(contours.Count);
-                foreach (List<GlyphCurve> contour in contours) {
-                    var turned = new List<GlyphCurve>(contour.Count);
-                    foreach (GlyphCurve c in contour) {
-                        turned.Add(new GlyphCurve {
-                            P1 = clip.Local(origin + c.P1 / Grid) * Grid,
-                            P2 = clip.Local(origin + c.P2 / Grid) * Grid,
-                            P3 = clip.Local(origin + c.P3 / Grid) * Grid,
-                        });
-                    }
-                    // One contour at a time, so each stays a loop of its own.
-                    List<GlyphCurve> kept = SvgTileClip.Clip(new List<List<GlyphCurve>> { turned }, -half.X, half.X, -half.Y, half.Y);
-                    if (kept.Count == 0) continue;
-                    for (int i = 0; i < kept.Count; i++) {
-                        GlyphCurve c = kept[i];
-                        c.P1 = (clip.Em(c.P1 / Grid) - origin) * Grid;
-                        c.P2 = (clip.Em(c.P2 / Grid) - origin) * Grid;
-                        c.P3 = (clip.Em(c.P3 / Grid) - origin) * Grid;
-                        kept[i] = c;
-                    }
-                    result.Add(kept);
-                }
-                contours = result;
-            }
-            return contours;
-        }
-
-        private static List<GlyphCurve> Flatten(List<List<GlyphCurve>> contours) {
-            var all = new List<GlyphCurve>();
-            foreach (List<GlyphCurve> contour in contours) all.AddRange(contour);
-            return all;
+            return path;
         }
     }
 }

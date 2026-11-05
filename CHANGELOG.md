@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Added
+
+- `ShapePath` holds outlines of lines, quadratic and cubic curves, and arcs.
+- `FillPath`, `BorderPath` and `DrawPath` draw a `ShapePath` with a position, rotation, scale and origin, filled nonzero or even-odd.
 
 ## [0.10.1] - 2026-11-10
 

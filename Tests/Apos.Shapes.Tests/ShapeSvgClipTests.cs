@@ -11,8 +11,10 @@ namespace Apos.Shapes.Tests {
             return svg!;
         }
 
+        // The fill path is held with y down, so its box is flipped onto y up here.
         private static (Vector2 Min, Vector2 Max) FillBox(SvgShape s) {
-            return (s.Origin + s.Fill!.Min * s.FillScale, s.Origin + s.Fill.Max * s.FillScale);
+            Assert.True(s.Fill!.Box(out Vector2 min, out Vector2 max));
+            return (new Vector2(min.X, -max.Y), new Vector2(max.X, -min.Y));
         }
 
         [Fact]
@@ -32,7 +34,7 @@ namespace Apos.Shapes.Tests {
             SvgShape s = Assert.Single(Load("""<rect x="10" y="10" width="40" height="40" stroke="#000"/>""").Shapes);
 
             Assert.Null(s.Clips);
-            Assert.Equal(-0.2f, s.Fill!.Min.X, 0.002f);
+            Assert.Equal(0.1f, FillBox(s).Min.X, 0.002f);
         }
 
         [Fact]

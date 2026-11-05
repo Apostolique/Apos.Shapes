@@ -71,9 +71,11 @@ namespace Apos.Shapes.Tests {
 
         [Fact]
         public void ZeroLengthDashes_WithButtCaps_DrawNothing() {
-            SvgShape s = Line("""stroke-dasharray="0 5" """);
+            string markup = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><line x1="0" y1="50" x2="100" y2="50" stroke="#000" stroke-dasharray="0 5"/></svg>""";
+            Assert.True(ShapeSvg.TryLoad(markup, out ShapeSvg? svg));
 
-            Assert.False(s.HasStroke);
+            // A line has no area to fill either, so nothing of it is kept.
+            Assert.Empty(svg!.Shapes);
         }
 
         [Fact]

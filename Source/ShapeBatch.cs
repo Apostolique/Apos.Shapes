@@ -3308,6 +3308,124 @@ namespace Apos.Shapes {
         }
 
         /// <summary>
+        /// Fills a <see cref="ShapePath"/>. Every outline in it counts as closed. The fill is
+        /// solved from the curves per pixel, so it stays sharp at any size and under any scale.
+        /// </summary>
+        /// <param name="path">The outline to fill.</param>
+        /// <param name="position">Where the path's own (0, 0) lands, before the origin is taken off.</param>
+        /// <param name="fill">
+        /// Color or gradient of the fill. A local gradient reads its two points in world units
+        /// out from <paramref name="position"/>, turned with the path.
+        /// </param>
+        /// <param name="rotation">Angle in radians, turned around <paramref name="position"/>.</param>
+        /// <param name="scale">How many world units one path unit covers along each axis. Null is 1. A negative axis mirrors the path.</param>
+        /// <param name="origin">The point rotation turns around, in world units out from <paramref name="position"/>, after scaling.</param>
+        /// <param name="fillRule">Which points count as inside where outlines overlap or nest.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void FillPath(ShapePath path, Vector2 position, Gradient fill, float rotation = 0f, Vector2? scale = null, Vector2 origin = default, FillRule fillRule = FillRule.NonZero, float aaSize = 1.5f) {
+            ArgumentNullException.ThrowIfNull(path);
+            (float sin, float cos) = SinCos(rotation);
+            if (fill.IsLocal) GradientToWorld(ref fill, position, -origin, sin, cos);
+            FillOutline(path, position, scale ?? Vector2.One, origin, sin, cos, fill, fillRule, aaSize);
+        }
+        /// <summary>
+        /// Strokes the outlines of a <see cref="ShapePath"/>. The stroke is centered on the
+        /// outline, so half of it lands outside. Outlines that <see cref="ShapePath.Close"/>
+        /// ended join their two ends, the others get caps.
+        /// </summary>
+        /// <param name="path">The outline to stroke.</param>
+        /// <param name="position">Where the path's own (0, 0) lands, before the origin is taken off.</param>
+        /// <param name="border">
+        /// Color or gradient of the stroke. A local gradient reads its two points in world units
+        /// out from <paramref name="position"/>, turned with the path.
+        /// </param>
+        /// <param name="thickness">The stroke's full width in world units. Scaling the path doesn't change it.</param>
+        /// <param name="rotation">Angle in radians, turned around <paramref name="position"/>.</param>
+        /// <param name="scale">How many world units one path unit covers along each axis. Null is 1. A negative axis mirrors the path.</param>
+        /// <param name="origin">The point rotation turns around, in world units out from <paramref name="position"/>, after scaling.</param>
+        /// <param name="join">How segments connect at a joint.</param>
+        /// <param name="cap">How open outlines start and end.</param>
+        /// <param name="miterLimit">How far a miter reaches past its joint before it's cut flat, in stroke radii, like SVG's miterlimit.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="dash">Cuts the stroke into dashes, in world units. Each outline starts the pattern over.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void BorderPath(ShapePath path, Vector2 position, Gradient border, float thickness = 1f, float rotation = 0f, Vector2? scale = null, Vector2 origin = default, PathJoin join = PathJoin.Round, PathCap cap = PathCap.Round, float miterLimit = 4f, float aaSize = 1.5f, DashStyle dash = default) {
+            ArgumentNullException.ThrowIfNull(path);
+            (float sin, float cos) = SinCos(rotation);
+            if (border.IsLocal) GradientToWorld(ref border, position, -origin, sin, cos);
+            StrokeOutline(path, position, scale ?? Vector2.One, origin, sin, cos, border, thickness * 0.5f, join, cap, miterLimit, aaSize, dash);
+        }
+        /// <summary>
+        /// Fills a <see cref="ShapePath"/> and strokes its outlines on top. See
+        /// <see cref="FillPath(ShapePath, Vector2, Gradient, float, Vector2?, Vector2, FillRule, float)"/> and
+        /// <see cref="BorderPath(ShapePath, Vector2, Gradient, float, float, Vector2?, Vector2, PathJoin, PathCap, float, float, DashStyle)"/>.
+        /// A translucent stroke shows the inner half of the fill through it.
+        /// </summary>
+        /// <param name="path">The outline to draw.</param>
+        /// <param name="position">Where the path's own (0, 0) lands, before the origin is taken off.</param>
+        /// <param name="fill">Color or gradient of the fill.</param>
+        /// <param name="border">Color or gradient of the stroke.</param>
+        /// <param name="thickness">The stroke's full width in world units, centered on the outline. Scaling the path doesn't change it.</param>
+        /// <param name="rotation">Angle in radians, turned around <paramref name="position"/>.</param>
+        /// <param name="scale">How many world units one path unit covers along each axis. Null is 1. A negative axis mirrors the path.</param>
+        /// <param name="origin">The point rotation turns around, in world units out from <paramref name="position"/>, after scaling.</param>
+        /// <param name="fillRule">Which points count as inside where outlines overlap or nest.</param>
+        /// <param name="join">How segments connect at a joint.</param>
+        /// <param name="cap">How open outlines start and end.</param>
+        /// <param name="miterLimit">How far a miter reaches past its joint before it's cut flat, in stroke radii, like SVG's miterlimit.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="dash">Cuts the stroke into dashes, in world units. Each outline starts the pattern over.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void DrawPath(ShapePath path, Vector2 position, Gradient fill, Gradient border, float thickness = 1f, float rotation = 0f, Vector2? scale = null, Vector2 origin = default, FillRule fillRule = FillRule.NonZero, PathJoin join = PathJoin.Round, PathCap cap = PathCap.Round, float miterLimit = 4f, float aaSize = 1.5f, DashStyle dash = default) {
+            ArgumentNullException.ThrowIfNull(path);
+            (float sin, float cos) = SinCos(rotation);
+            if (fill.IsLocal) GradientToWorld(ref fill, position, -origin, sin, cos);
+            if (border.IsLocal) GradientToWorld(ref border, position, -origin, sin, cos);
+            Vector2 s = scale ?? Vector2.One;
+            FillOutline(path, position, s, origin, sin, cos, fill, fillRule, aaSize);
+            StrokeOutline(path, position, s, origin, sin, cos, border, thickness * 0.5f, join, cap, miterLimit, aaSize, dash);
+        }
+
+        // A path's fill through the glyph shader. The baked fill keeps its own em frame, centered
+        // on the path's box, so the quad's pen is that center put into the world.
+        private void FillOutline(ShapePath path, Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos, in Gradient fill, FillRule fillRule, float aaSize) {
+            if (scale.X == 0f || scale.Y == 0f) return;
+            PathFill? f = path.Fill();
+            if (f == null) return;
+            Vector2 pen = OutlineToWorld(f.Center, position, scale, origin, sin, cos);
+            Vector2 reach = scale * f.Unit;
+            // A quad whose corners a float can't hold would draw garbage across the screen.
+            if (!float.IsFinite(pen.X) || !float.IsFinite(pen.Y) || !float.IsFinite(reach.X * 4f) || !float.IsFinite(reach.Y * 4f)) return;
+            VertexShape.Shape shape = fillRule == FillRule.EvenOdd ? VertexShape.Shape.EvenOdd : VertexShape.Shape.Glyph;
+            DrawGlyphQuad(f.Glyph, pen, reach, fill, sin, cos, aaSize, shape);
+        }
+
+        // A path's outlines through the path renderer, one polyline each. The paint is already in
+        // the world: the renderer would anchor a local one to each polyline's first point.
+        private void StrokeOutline(ShapePath path, Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos, in Gradient paint, float radius, PathJoin join, PathCap cap, float miterLimit, float aaSize, DashStyle dash, bool miterBevel = false) {
+            if (!(radius > 0f)) return;
+            PathLines lines = path.Lines();
+            for (int i = 0; i < lines.Lines.Length; i++) {
+                Vector2[] line = lines.Lines[i];
+                Span<Vector2> pts = Scratch(ref _outlinePoints, line.Length);
+                for (int j = 0; j < line.Length; j++) {
+                    pts[j] = OutlineToWorld(line[j], position, scale, origin, sin, cos);
+                }
+                DrawPathUniform(pts, radius, paint, paint, 0f, join, cap, cap, miterLimit, aaSize, lines.Closed[i], dash, miterBevel);
+            }
+        }
+
+        private static Vector2 OutlineToWorld(Vector2 p, Vector2 position, Vector2 scale, Vector2 origin, float sin, float cos) {
+            float x = p.X * scale.X - origin.X;
+            float y = p.Y * scale.Y - origin.Y;
+            return new Vector2(position.X + x * cos - y * sin, position.Y + x * sin + y * cos);
+        }
+
+        /// <summary>
         /// Draws an SVG drawing in the colors the file gives it. Every filled element is solved
         /// from its curves the way a glyph is, so the drawing is exact at any size, and strokes go
         /// through the same path renderer <see cref="DrawPath(ReadOnlySpan{Vector2}, float, Gradient, Gradient, float, PathJoin, PathCap, PathCap?, float, float, bool, DashStyle)"/>
@@ -3427,9 +3545,7 @@ namespace Apos.Shapes {
                     Gradient g = overridden ? fill
                         : currentColor != null && s.FillCurrent ? SvgFade(current, s.FillAlpha)
                         : SvgPaint(s.FillPaint, position, origin, size, sin, cos);
-                    Vector2 pen = SvgToWorld(s.Origin, position, origin, size, sin, cos);
-                    VertexShape.Shape fillShape = s.EvenOdd ? VertexShape.Shape.EvenOdd : VertexShape.Shape.Glyph;
-                    DrawGlyphQuad(s.Fill, pen, scale * s.FillScale, g, sin, cos, aaSize, fillShape);
+                    FillOutline(s.Fill, position, scale, origin, sin, cos, g, s.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero, aaSize);
                 }
                 if (s.HasStroke) {
                     Gradient g = overridden ? fill
@@ -3467,7 +3583,7 @@ namespace Apos.Shapes {
                 // The scratch array is this batch's own and is regrown rather than reallocated, so
                 // a drawing redrawn every frame produces no garbage. It is a different array from
                 // the one the path renderer copies into, which is what lets it read from this one.
-                Span<Vector2> pts = Scratch(ref _svgPoints, line.Length);
+                Span<Vector2> pts = Scratch(ref _outlinePoints, line.Length);
                 for (int j = 0; j < line.Length; j++) {
                     pts[j] = SvgToWorld(line[j], position, origin, size, sin, cos);
                 }
@@ -3746,6 +3862,12 @@ namespace Apos.Shapes {
             Vector2 topRight = GlyphCorner(emTopRight, position, scale, sin, cos);
             Vector2 bottomRight = GlyphCorner(emBottomRight, position, scale, sin, cos);
             Vector2 bottomLeft = GlyphCorner(emBottomLeft, position, scale, sin, cos);
+            // A mirrored quad would come out wound the other way and be culled, so its corners go
+            // round the other way too. Each corner keeps its own em coordinates.
+            if (scale.X * scale.Y < 0f) {
+                (topRight, bottomLeft) = (bottomLeft, topRight);
+                (emTopRight, emBottomLeft) = (emBottomLeft, emTopRight);
+            }
 
             // The band block's address and the shape of the two scans ride in the four dash
             // channels, which no glyph dashes with. See the channel map above PixelInput in
@@ -5412,7 +5534,7 @@ namespace Apos.Shapes {
         private Vector2[] _scratchPoints = [];
         // An SVG stroke's polyline mapped into the world, kept apart from the one above because
         // the path renderer copies out of this one and into that one.
-        private Vector2[] _svgPoints = [];
+        private Vector2[] _outlinePoints = [];
         private float[] _scratchRadii = [];
         private PathJoin[] _scratchJoins = [];
         private PathJoint[] _scratchJoints = [];
