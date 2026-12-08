@@ -72,7 +72,6 @@ namespace Apos.Shapes {
 
         private static byte[] Unpack(ReadOnlySpan<byte> packed, int size) {
             var unpacked = new byte[size];
-#if KNI
             // Gzip over long repeats turned into references; see Lz in Tools/ShaderPack.
             using var gzip = new GZipStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress);
             using var tokens = new MemoryStream();
@@ -91,15 +90,9 @@ namespace Apos.Shapes {
                 for (int k = 0; k < length; k++) unpacked[o + k] = unpacked[from + k];
                 o += length;
             }
-#else
-            if (!BrotliDecoder.TryDecompress(packed, unpacked, out int written) || written != size) {
-                throw new InvalidDataException("A packed shader chunk didn't unpack.");
-            }
-#endif
             return unpacked;
         }
 
-#if KNI
         private static int Varint(byte[] data, ref int i) {
             int v = 0;
             for (int shift = 0; ; shift += 7) {
@@ -108,7 +101,6 @@ namespace Apos.Shapes {
                 if (b < 0x80) return v;
             }
         }
-#endif
 
         /// <summary>
         /// ShadowDusk declares the GL pixel shader mediump, which phones run as 16-bit floats that

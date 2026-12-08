@@ -66,10 +66,10 @@
     <PropertyGroup>
       <_AposShaderPack>dotnet run --project ../Tools/ShaderPack/ShaderPack.csproj -c Release -- build Content/apos-shapes.fx</_AposShaderPack>
     </PropertyGroup>
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.ogl.pack&quot; gl brotli VS_SHADERMODEL PS_SHADERMODEL /Profile:OpenGL" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.dx11.pack&quot; bytecode brotli VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.vk.pack&quot; bytecode brotli VS_SHADERMODEL PS_SHADERMODEL /Profile:Vulkan" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.dx12.pack&quot; bytecode brotli VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.ogl.pack&quot; gl VS_SHADERMODEL PS_SHADERMODEL /Profile:OpenGL" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.dx11.pack&quot; bytecode VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.vk.pack&quot; bytecode VS_SHADERMODEL PS_SHADERMODEL /Profile:Vulkan" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.dx12.pack&quot; bytecode VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
   </Target>
 
   <!-- The packed copy of the readme needs absolute image URLs: nuget.org only renders

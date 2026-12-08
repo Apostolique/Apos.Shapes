@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Fixed
+
+- On MonoGame's web target, creating a `ShapeBatch` no longer throws `PlatformNotSupportedException`. The MonoGame shaders are packed like KNI's, with gzip instead of Brotli, which has no browser support.
 
 ## [0.10.1] - 2026-11-10
 

@@ -70,8 +70,8 @@
     <PropertyGroup>
       <_AposShaderPack>dotnet run --project ../Tools/ShaderPack/ShaderPack.csproj -c Release -- build Content/apos-shapes.fx</_AposShaderPack>
     </PropertyGroup>
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.knifx.pack&quot; gl lz vs_3_0 ps_3_0 --target-runtime kni-knifx-v12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
-    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.kni.dx11.pack&quot; bytecode lz VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.knifx.pack&quot; gl vs_3_0 ps_3_0 --target-runtime kni-knifx-v12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.kni.dx11.pack&quot; bytecode VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
   </Target>
 
   <!-- The packed copy of the readme needs absolute image URLs: nuget.org only renders

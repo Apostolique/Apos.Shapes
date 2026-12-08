@@ -18,25 +18,23 @@ using System.Threading.Tasks;
 // and spells its technique out.
 //
 // The versions are mostly the same code over again, which is what the packing is for: versions
-// compressed together see the code each repeats from the others. MonoGame's are Brotli, all in one
-// chunk, which unpacks fast enough to take whole. Brotli doesn't run in a browser though, so KNI's,
-// which cover WebGL, go through a pass that turns long repeats into references and then through
-// gzip; see Lz below. That unpacks slower, so the versions that share the costlier features go in
-// chunks of their own, and a game only unpacks the ones it draws from.
+// compressed together see the code each repeats from the others. Brotli doesn't run in a browser,
+// so they go through a pass that turns long repeats into references and then through gzip; see Lz
+// below. The versions that share the costlier features go in chunks of their own, and a game only
+// unpacks the ones it draws from.
 //
-// Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]
-const string usage = "Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]";
-if (args.Length < 7 || args[0] != "build" || args[3] is not ("gl" or "bytecode") || args[4] is not ("brotli" or "lz")) {
+// Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <vs model> <ps model> [ShadowDusk options...]
+const string usage = "Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <vs model> <ps model> [ShadowDusk options...]";
+if (args.Length < 6 || args[0] != "build" || args[3] is not ("gl" or "bytecode")) {
     Console.Error.WriteLine(usage);
     return 1;
 }
 string shader = Path.GetFullPath(args[1]);
 string output = Path.GetFullPath(args[2]);
 bool gl = args[3] == "gl";
-bool brotli = args[4] == "brotli";
-string vsModel = args[5];
-string psModel = args[6];
-string[] options = args[7..];
+string vsModel = args[4];
+string psModel = args[5];
+string[] options = args[6..];
 
 string work = output + ".parts";
 Directory.CreateDirectory(work);
@@ -74,18 +72,17 @@ if (failure != null) {
     return 1;
 }
 
-Func<int, int> chunkKey = f => brotli ? 0 : Variants.ChunkKey(f);
-var chunkKeys = versions.Select(chunkKey).Distinct().OrderBy(k => k).ToList();
+var chunkKeys = versions.Select(Variants.ChunkKey).Distinct().OrderBy(k => k).ToList();
 var chunks = new List<byte[]>();
 var entries = new List<(int Name, int Chunk, int Offset, int Length)>();
 foreach (int key in chunkKeys) {
     using var raw = new MemoryStream();
     for (int i = 0; i < versions.Length; i++) {
-        if (chunkKey(versions[i]) != key) continue;
+        if (Variants.ChunkKey(versions[i]) != key) continue;
         entries.Add((Variants.Name(versions[i]), chunks.Count, (int)raw.Length, compiled[i].Length));
         raw.Write(compiled[i]);
     }
-    chunks.Add(brotli ? Brotli(raw.ToArray()) : Gzip(Lz.Encode(raw.ToArray())));
+    chunks.Add(Gzip(Lz.Encode(raw.ToArray())));
 }
 
 // Layout, all integers little endian: "APSP", the chunk count and each chunk's packed length,
@@ -107,13 +104,6 @@ using (var w = new BinaryWriter(file)) {
 }
 Directory.Delete(work, true);
 return 0;
-
-static byte[] Brotli(byte[] raw) {
-    byte[] packed = new byte[BrotliEncoder.GetMaxCompressedLength(raw.Length)];
-    using var encoder = new BrotliEncoder(11, 24);
-    encoder.Compress(raw, packed, out _, out int written, true);
-    return packed[..written];
-}
 
 static byte[] Gzip(byte[] raw) {
     using var packed = new MemoryStream();
