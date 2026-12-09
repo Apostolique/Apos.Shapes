@@ -156,11 +156,6 @@ namespace Apos.Shapes {
 
             return new ResolvedDash(period, frac, phase, Cap == DashCap.Round ? 2 : 1);
         }
-
-        // Mirrors the shader's Pack11: two [0, 1] values as 11 bit integers in one exact float.
-        internal static float Pack11(float a, float b) {
-            return MathF.Floor(Math.Clamp(a, 0f, 1f) * 2047f + 0.5f) * 2048f + MathF.Floor(Math.Clamp(b, 0f, 1f) * 2047f + 0.5f);
-        }
     }
 
     // A dash pattern fitted to one shape's contour. TypeDigit 0 means not dashed; Period and
@@ -170,7 +165,7 @@ namespace Apos.Shapes {
             Period = period;
             Frac = frac;
             Phase = phase;
-            FracPhase = DashStyle.Pack11(frac, phase);
+            FracPhase = PackedPair.Pack11(frac, phase);
             TypeDigit = typeDigit;
         }
 

@@ -1520,7 +1520,7 @@ namespace Apos.Shapes {
                     EmitPathFan(a, u, nrm, len, half[..m], fill, border, thickness, radiusA, radiusB, aaSize, modes, angStart, angEnd, codeEnd);
                 } else {
                     float modes = modeStart + 8f * modeEnd + 64f * clipCode;
-                    EmitPathFan(a, u, nrm, len, poly[..count], fill, border, thickness, radiusA, radiusB, aaSize, modes, angStart, angEnd, codeStart + codeEnd);
+                    EmitPathFan(a, u, nrm, len, poly[..count], fill, border, thickness, radiusA, radiusB, aaSize, modes, angStart, angEnd, BothJoints(codeStart, codeEnd));
                 }
 
                 // Round join: a fan around the joint covers the outer wedge between the two walls. Any
@@ -1685,21 +1685,32 @@ namespace Apos.Shapes {
         // 2047 steps of the segment's own length plus 32 radii, which is further than any of its
         // quads reach from a joint, and rounds down so the neighbor never comes out longer than
         // it is. A code of 0 leaves that end alone, so a length of 0 asks for nothing. The
-        // start's code sits below the end's, and each end packs on its own, so the two add.
+        // start's code sits below the end's (see PackedPair), with a flag above the end's that
+        // says the start has one, since a low code that should be 0 can come back a little
+        // over. 0 is no neighbor at either end, and BothJoints puts two together.
         private static float JointCodes(float len, float rMax, float lenStart, float lenEnd) {
             float unit = (len + 32f * rMax) / 2047f;
             static float Code(float l, float unit) => l > 0f ? Math.Clamp(MathF.Floor(l / unit), 1f, 2047f) : 0f;
-            return Code(lenStart, unit) + 2048f * Code(lenEnd, unit);
+            float start = Code(lenStart, unit);
+            float end = Code(lenEnd, unit);
+            return start == 0f && end == 0f ? 0f : PackedPair.Pack(end + (start > 0f ? 2048f : 0f), start);
+        }
+        // Both ends' codes in one slot. JointCodes packs each end on its own, so each brings
+        // PackedPair's offset, and the two add once that's taken back off one of them. A
+        // tapered segment never gets here with two: it splits instead.
+        private static float BothJoints(float codeStart, float codeEnd) {
+            return codeStart != 0f && codeEnd != 0f ? codeStart + codeEnd - 1024f : codeStart + codeEnd;
         }
         // A neighbor that changes width needs its slope too, how fast it narrows away from the
         // joint as the shader's cone measures it. That takes the room the second end had, so the
-        // length drops to 10 bits beside which end it is and the slope, rounded the way that
-        // narrows the neighbor, and the code goes negative to say so.
+        // length drops to 10 bits, low in the pair, and which end it is and the slope, rounded
+        // the way that narrows the neighbor, go high, where they come back exact. The code goes
+        // negative to say so.
         private static float TaperJointCode(float len, float rMax, float lenNeighbor, float slope, bool atEnd) {
             float unit = (len + 32f * rMax) / 1023f;
             float code = Math.Clamp(MathF.Floor(lenNeighbor / unit), 1f, 1023f);
             float slopeCode = Math.Clamp(MathF.Ceiling(Math.Clamp(slope, -0.999f, 0.999f) * 1023f + 1024f), 1f, 2047f);
-            return -(code + 1024f * (atEnd ? 1f : 0f) + 2048f * slopeCode);
+            return -PackedPair.Pack((atEnd ? 1f : 0f) + 2f * slopeCode, code);
         }
         /// <summary>Fills a path, with no border. See the DrawPath overload.</summary>
         /// <param name="points">The points the path runs through. Consecutive duplicates are dropped.</param>
@@ -4698,9 +4709,9 @@ namespace Apos.Shapes {
                 Radius = radius,
                 RadiusFar = radiusFar,
                 Length = leaving ? -len : len,
-                Turns = own.TauCode * 2048f + far.TauCode,
+                Turns = PackedPair.Pack(own.TauCode, far.TauCode),
                 Codes = own.Mode + 8f * (farSide + 2f * (own.RadiusCode + 128f * (far.RadiusCode + 128f * clipCode))),
-                FracPhase = DashStyle.Pack11(rd.Frac, phase),
+                FracPhase = PackedPair.Pack11(rd.Frac, phase),
             };
         }
 

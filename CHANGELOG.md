@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Fixed
+
+- Fills no longer get holes or stray colors on software renderers like SwiftShader.
+- Paths and dashes no longer get stray slivers on software renderers.
 
 ## [0.11.0] - 2026-12-08
 

@@ -360,6 +360,26 @@ float DecodeDigit(inout float m, float radix) {
     m = q;
     return r;
 }
+// Pops the low half off two integers packed in one float and leaves the high half in m. The
+// high one is times 4096 and the low one sits 1024 up inside its slot (see Pack11 and
+// PackedPair.cs). The value is the same at every vertex, but a software rasterizer like
+// SwiftShader can still interpolate it a little off, by more the bigger it is. The room on
+// either side of the low half keeps that from carrying into the high one, which comes back
+// exact. The low one is rounded and held to [0, 2047], so 0 and 2047 stay exact everywhere.
+// Nothing lands near a multiple of 4096, so floor needs none of DecodeDigit's correction.
+float Unpack11(inout float m) {
+    float hi = floor(m * (1.0 / 4096.0));
+    float lo = clamp(floor(m - hi * 4096.0 - 1023.5), 0.0, 2047.0);
+    m = hi;
+    return lo;
+}
+// Unpack11 on four lanes at once, which is a whole side's two colors.
+float4 Unpack11x4(inout float4 m) {
+    float4 hi = floor(m * (1.0 / 4096.0));
+    float4 lo = clamp(floor(m - hi * 4096.0 - 1023.5), 0.0, 2047.0);
+    m = hi;
+    return lo;
+}
 // Stroked path segment from (0, 0) to (len, 0) with half thickness r. Each end is round
 // (arc, also used for round joins), butt (sharp face at the endpoint), square (sharp face
 // pushed out by r), open (the slab runs on so quad geometry can shape a miter tip), cut by
@@ -367,7 +387,7 @@ float DecodeDigit(inout float m, float radix) {
 // miter limit. data.x packs the two end modes in base 8, then the limit in quarter steps past
 // 1; data.y and data.z are the planes' directions as angles in the local frame.
 float StrokeSDF(float2 p, float len, float r, float4 data) {
-    float m = data.x;
+    float m = floor(data.x + 0.5);
     float modeA = DecodeDigit(m, 8.0);
     float modeB = DecodeDigit(m, 8.0);
     float limit = 1.0 + m * 0.25;
@@ -407,7 +427,7 @@ float StrokeSDF(float2 p, float len, float r, float4 data) {
 // point. End modes work the same as in StrokeSDF. With rA == rB this reduces to that capsule,
 // which is why the caller only reaches for it when the two differ.
 float StrokeConeSDF(float2 p, float len, float rA, float rB, float4 data) {
-    float m = data.x;
+    float m = floor(data.x + 0.5);
     float modeA = DecodeDigit(m, 8.0);
     float modeB = DecodeDigit(m, 8.0);
     float limit = 1.0 + m * 0.25;
@@ -513,10 +533,10 @@ float JointUnion(float own, float2 q, float2 joint, float angle, float into, flo
 // data.x is the period in world units; data.y packs the dash fraction and the phase as two
 // 11 bit values, both period-relative so the quantization stays subpixel. A dash's center
 // sits at u = phase * period. The wrap seam lands mid gap where both sides agree, and a
-// frac that lands exactly on 1.0 (see DecodeDigit) is absorbed by the abs symmetry.
+// frac that lands exactly on 1.0 is absorbed by the abs symmetry.
 float DashDistance(float u, float2 data) {
     float m = data.y;
-    float ph = DecodeDigit(m, 2048.0) / 2047.0;
+    float ph = Unpack11(m) / 2047.0;
     float fr = m / 2047.0;
     float t = frac(u / data.x - ph + 0.5) - 0.5;
     return (abs(t) - fr * 0.5) * data.x;
@@ -529,7 +549,7 @@ float DashDistance(float u, float2 data) {
 // along in w, since it is already unpacked here and a round cap's own end needs it.
 float4 DashEdges(float u, float2 data) {
     float m = data.y;
-    float ph = DecodeDigit(m, 2048.0) / 2047.0;
+    float ph = Unpack11(m) / 2047.0;
     float h = m / 2047.0 * 0.5;
     float t = frac(u / data.x - ph + 0.5) - 0.5;
     float db = min(frac(t - h), frac(t + h));
@@ -864,28 +884,16 @@ float Gradient(float2 type, float4 posAB, float2 c, float d, float aaSize, float
 }
 
 // ps_3_0 only has 10 interpolators so the vertex shader repacks each color into
-// two floats with two 11 bit channels each. The packed value stays under 2^22 so
-// every intermediate is an exact integer in a float.
+// two floats with two 11 bit channels each, laid out for Unpack11.
 float Pack11(float a, float b) {
-    return floor(a * 2047.0 + 0.5) * 2048.0 + floor(b * 2047.0 + 0.5);
+    return floor(a * 2047.0 + 0.5) * 4096.0 + floor(b * 2047.0 + 0.5) + 1024.0;
 }
 float4 PackColors(float4 a, float4 b) {
     return float4(Pack11(a.x, a.y), Pack11(a.z, a.w), Pack11(b.x, b.y), Pack11(b.z, b.w));
 }
-
-// DecodeDigit on four lanes at once, which is a whole side's two colors.
-float4 DecodeDigit4(inout float4 m, float radix) {
-    float4 q = floor(m / radix);
-    float4 r = m - q * radix;
-    float4 fix = step(radix, r) - step(r, -0.5);
-    q += fix;
-    r -= fix * radix;
-    m = q;
-    return r;
-}
 // The two colors packed in v.
 void UnpackColors(float4 v, out float4 a, out float4 b) {
-    float4 lo = DecodeDigit4(v, 2048.0);
+    float4 lo = Unpack11x4(v);
     a = float4(v.x, lo.x, v.y, lo.y) / 2047.0;
     b = float4(v.z, lo.z, v.w, lo.w) / 2047.0;
 }
@@ -1061,16 +1069,16 @@ float4 LutColor(float t, float row, float introw, float aaT, bool wrapped) {
 // row's curve before the cosines see it.
 float4 PaletteColor(float4 data, float t, float tAa, float wrapF, bool rampd) {
     float m = -data.x - 1.0;
-    float ch1 = DecodeDigit(m, 2048.0);
+    float ch1 = Unpack11(m);
     float ch0 = m;
     m = data.y;
-    float ch3 = DecodeDigit(m, 2048.0);
+    float ch3 = Unpack11(m);
     float ch2 = m;
     m = data.z;
-    float ch5 = DecodeDigit(m, 2048.0);
+    float ch5 = Unpack11(m);
     float ch4 = m;
     m = data.w;
-    float ch7 = DecodeDigit(m, 2048.0);
+    float ch7 = Unpack11(m);
     float ch6 = m;
 
     float bx = DecodeDigit(ch0, 128.0);
@@ -1117,10 +1125,10 @@ float4 PaletteColor(float4 data, float t, float tAa, float wrapF, bool rampd) {
 // the row bits.
 float StopRampRow(float4 pk, bool zN, bool wN, inout float4 ca, inout float4 cb) {
     float m = pk.y;
-    float chA = DecodeDigit(m, 2048.0);
+    float chA = Unpack11(m);
     ca.a = DecodeDigit(chA, 256.0) / 255.0;
     m = pk.w;
-    float chB = DecodeDigit(m, 2048.0);
+    float chB = Unpack11(m);
     cb.a = DecodeDigit(chB, 256.0) / 255.0;
     return chA + 8.0 * chB + (zN ? 64.0 : 0.0) + (wN ? 128.0 : 0.0);
 }
@@ -1400,8 +1408,10 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     float aaBias = p.Meta1.y < 0.0 ? 0.5 : 0.0;
     float sdfSize = p.Meta1.z;
 
-    // Peel the packed meta apart field by field. Every intermediate stays an exact integer.
-    float meta = p.TexCoord.w;
+    // Peel the packed meta apart field by field. It's rounded first, since interpolation can
+    // hand it back a little off (see Unpack11), and then every intermediate is an exact
+    // integer.
+    float meta = floor(p.TexCoord.w + 0.5);
     float shape = DecodeDigit(meta, 16.0);
     // Flat colors arrive in sRGB (see the VertexShape ctor), so a version without gradients
     // leaves out the color space conversions, and it peels the styles and the space off in one
@@ -1770,9 +1780,9 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             // counted from this end's circle, in the rounding slot. A round dash follows the
             // spine's own corners.
             float t = sd.x;
-            float tauFar = DecodeDigit(t, 2048.0) / 2047.0 * 3.1415926536;
+            float tauFar = Unpack11(t) / 2047.0 * 3.1415926536;
             pTau = t / 2047.0 * 3.1415926536;
-            float m = sd.y;
+            float m = floor(sd.y + 0.5);
             float mode = DecodeDigit(m, 8.0);
             float farSide = DecodeDigit(m, 2.0);
             float codeOwn = DecodeDigit(m, 128.0);
@@ -1812,14 +1822,15 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             ? StrokeSDF(q, pathLen, sdfSize, sd)
             : StrokeConeSDF(q, pathLen, sdfSize, sd.w, sd);
         // A solid segment beside a joint whose slabs overlap carries its neighbors' lengths in
-        // the rounding slot, the start's code below the end's. Each is 11 bits over the
+        // the rounding slot, the start's code below the end's, with a flag above the end's
+        // that says the start has one (see JointCodes). Each is 11 bits over the
         // segment's own length plus 32 radii, which is further than any of its quads reach from
         // a joint. A neighbor that changes width needs its slope too, so it gets a quad to
         // itself. Its slot goes negative and holds a 10 bit length, which end it sits at, and
         // the slope.
         float joints = abs(rounded);
         if (joints > 0.5) {
-            float m = sd.x;
+            float m = floor(sd.x + 0.5);
             float modeA = DecodeDigit(m, 8.0);
             float modeB = DecodeDigit(m, 8.0);
             float limit = 1.0 + m * 0.25;
@@ -1828,15 +1839,16 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             float slope = 0.0;
             float steps = 2047.0;
             if (rounded < 0.0) {
-                float code = DecodeDigit(joints, 1024.0);
+                float code = Unpack11(joints);
                 float atEnd = DecodeDigit(joints, 2.0);
                 slope = (joints - 1024.0) / 1023.0;
                 steps = 1023.0;
                 codeA = atEnd > 0.5 ? 0.0 : code;
                 codeB = atEnd > 0.5 ? code : 0.0;
             } else {
-                codeA = DecodeDigit(joints, 2048.0);
-                codeB = joints;
+                float lo = Unpack11(joints);
+                codeA = joints > 2047.5 ? lo : 0.0;
+                codeB = joints > 2047.5 ? joints - 2048.0 : joints;
             }
             float unit = (pathLen + 32.0 * max(sdfSize, sd.w)) / steps;
             if (codeA > 0.5) d = JointUnion(d, q, float2(0.0, 0.0), sd.y, 1.0, -q.x, sdfSize, slope, codeA * unit, modeA, limit);
@@ -2068,7 +2080,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             c = PaletteColor(fillPk, t, tAa, wrapF, fillRamp);
         } else if (fillLut) {
             float m = fillPk.z;
-            float introw = DecodeDigit(m, 2048.0);
+            float introw = Unpack11(m);
             c = LutColor(t, m, introw, tAa, wrapF > 0.5);
             // The row carries Oklch on Oklab's axes, so Oklch reads back as Oklab. Oklab and
             // Rgb stay themselves, which is what max leaves them as.
@@ -2099,7 +2111,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             c = PaletteColor(borderPk, t, tAa, wrapF, borderRamp);
         } else if (borderLut) {
             float m = borderPk.z;
-            float introw = DecodeDigit(m, 2048.0);
+            float introw = Unpack11(m);
             c = LutColor(t, m, introw, tAa, wrapF > 0.5);
             cSpace = max(space, 1.0);
         } else {
