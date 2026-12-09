@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `FillPath`, `BorderPath` and `DrawPath` draw a `ShapePath` with a position, rotation, scale and origin, filled nonzero or even-odd.
 - `ShapePath.Prepare` bakes a path ahead of its first draw, and `ShapePath.Flatten` hands back an outline as a polyline.
 - `Measure.Path` measures a drawn `ShapePath`.
+- `FillRectangle` and `DrawRectangle` take a texture, with rounded corners and a border. (#47)
 
 ## [0.10.1] - 2026-11-10
 

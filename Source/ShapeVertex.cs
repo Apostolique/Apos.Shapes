@@ -74,7 +74,7 @@ namespace Apos.Shapes {
                 border.Colors = null;
             }
 
-            if (IsFlat(fill) && IsFlat(border)) {
+            if (IsFlatOrTexture(fill) && IsFlatOrTexture(border)) {
                 // A flat color never interpolates, so the space it would interpolate in makes no
                 // difference to it. Packing it as sRGB lets the shader versions without gradients
                 // leave the color space conversions out, which makes them faster to compile.
@@ -101,6 +101,12 @@ namespace Apos.Shapes {
             Meta1 = new Vector4(thickness, blur > 0f ? blur : aaSize, sdfSize, height);
             Meta2 = new Vector4(a, b, c, d);
             Meta3 = new Vector4(fill.AOffset, fill.BOffset, border.AOffset, border.BOffset);
+        }
+
+        // A texture fill's one color is a mask multiplied in raw RGBA, so it packs as sRGB too
+        // whenever the other side lets it, and comes back exact.
+        private static bool IsFlatOrTexture(in Gradient g) {
+            return IsFlat(g) || g.S == Gradient.TextureFill;
         }
 
         // A plain color, which is a side the batch's QuadFeatures counts as no gradient.

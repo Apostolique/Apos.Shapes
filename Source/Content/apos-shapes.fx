@@ -1463,6 +1463,14 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     if (shape >= 8.5 && shape < 9.5) {
         return SampleTexture(p.TexCoord.xy) * fillA * clipAlpha;
     }
+    // Fill style 11 is a texture fill. FillCoord holds the texture coordinate and the source's
+    // far corner, Meta3.xy its near one (see MapTexture). It's sampled before anything branches
+    // per pixel, like the texture shape above.
+    bool fillTex = useFillGradient && fillStyles.x > 10.5;
+    float4 texel = float4(1.0, 1.0, 1.0, 1.0);
+    if (fillTex) {
+        texel = SampleTexture(clamp(p.FillCoord.xy, p.Meta3.xy, p.FillCoord.zw));
+    }
     // Every technique reads all five textures, in register order, so every one of them keeps
     // the same samplers on the same units: the Vulkan translator drops a sampler nothing reads
     // and numbers the rest by first use. A texel size is never negative, so this never runs,
@@ -2046,7 +2054,12 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     // have no mipmaps to pick between.
     float4 fr = float4(0.0, 0.0, 0.0, 0.0);
     float4 br = float4(0.0, 0.0, 0.0, 0.0);
-    if (!borderOnly && (sameGradient || borderMix < 1.0)) {
+    if (fillTex) {
+        // Textures come premultiplied, and the mask multiplies them in raw RGBA, the same as
+        // the texture shape does.
+        fr = texel * ToRgb(fillA, space);
+        br = fr;
+    } else if (!borderOnly && (sameGradient || borderMix < 1.0)) {
         float tAa, wrapF;
         float t = Gradient(fillStyles, p.FillCoord, p.Pos.xy, d, aaSize, p.Meta3.xy, fillPal, fillRamp || fillLut, tAa, wrapF);
         float4 c;
@@ -2112,7 +2125,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     // offsetting rgb here dithers the post-blend value that actually quantizes to 8 bits,
     // covering banding from color and alpha gradients alike. Left unclamped on purpose:
     // the negative half must survive to dither near-black, and the target clamps on write.
-    result.rgb += dither;
+    // A texture has no banding of its own to hide, so only its border takes the dither.
+    result.rgb += fillTex ? dither * borderMix : dither;
     return result;
 }
 

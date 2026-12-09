@@ -39,6 +39,20 @@ _sb.Draw(_texture, new Vector2(400, 175), Color.White, MathF.PI / 4f, new Vector
 
 ![A stretched texture and a rotated scaled texture](textures-overloads.png)
 
+## Rounded corners
+
+`FillRectangle` and `DrawRectangle` take a texture in place of a color. The texture stretches over the rectangle, and the corners round the same way they do on a shape. A source rectangle picks the part of the texture to read:
+
+```csharp
+_sb.FillRectangle(new Vector2(100, 100), new Vector2(200, 150), _photo, 16f);
+_sb.FillRectangle(new Vector2(320, 100), new Vector2(150, 150), _photo, 75f, source: new RectangleF(64, 0, 192, 192));
+_sb.DrawRectangle(new Vector2(490, 100), new Vector2(200, 150), _photo, Color.White, 4f, 16f);
+```
+
+![Textures in a rounded rectangle, a circle, and a rounded rectangle with a border](textures-rounded.png)
+
+They take a `CornerRadii`, a rotation, and an anti-aliasing size like a rectangle does, then a source rectangle and a mask color. The edge is anti-aliased like a shape's, so a rotated texture stays smooth. The border is a color or a gradient, and it grows inward over the texture.
+
 ## World matrix
 
 The draw calls are backed by a `Matrix3x2`. The matrix transforms a 1x1 quad which supports more drawing options than what the `SpriteBatch` provides. You can pass it directly:

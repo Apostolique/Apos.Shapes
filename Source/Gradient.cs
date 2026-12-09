@@ -148,6 +148,10 @@ namespace Apos.Shapes {
         internal ulong PalA;
         internal ulong PalB;
 
+        // The style of a fill that reads a texture rather than two stops. It isn't a sweep, so it
+        // stays out of the public enum; ShapeBatch sets it on the fills it maps a texture onto.
+        internal const Shape TextureFill = (Shape)11;
+
         /// <summary>
         /// How the space between the gradient's two points is swept. The value it produces is what
         /// the colors, a <see cref="Ramp"/> and a <see cref="RepeatStyle"/> all read.

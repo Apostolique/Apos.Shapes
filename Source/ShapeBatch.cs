@@ -493,6 +493,76 @@ namespace Apos.Shapes {
         }
 
         /// <summary>
+        /// Draws a rectangle filled with a texture, with a border. The texture stretches over the
+        /// rectangle and turns with it.
+        /// </summary>
+        /// <param name="xy">Top left corner of the rectangle.</param>
+        /// <param name="size">Width and height in world units.</param>
+        /// <param name="texture">The texture to fill with. A different texture than the last draw costs a draw call.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge, over the texture.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="source">The part of the texture to read, in pixels. Null reads all of it.</param>
+        /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
+        public void DrawRectangle(Vector2 xy, Vector2 size, Texture2D texture, Gradient border, float thickness, CornerRadii cornerRadii, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
+            Color m = mask ?? Color.White;
+            Gradient fill = new(Vector2.Zero, m, Vector2.Zero, m, Gradient.TextureFill);
+            // Ramps pin before the texture is seated, so the pin inside DrawRectangle can't flush it away.
+            PrepareQuad(fill, border);
+            UseTexture(texture);
+            int first = _vertexCount;
+            DrawRectangle(xy, size, fill, border, thickness, cornerRadii, rotation, aaSize);
+            MapTexture(first, texture, size, source, thickness <= 0f);
+        }
+        /// <summary>
+        /// Fills a rectangle with a texture, with no border. The texture stretches over the
+        /// rectangle and turns with it.
+        /// </summary>
+        /// <param name="xy">Top left corner of the rectangle.</param>
+        /// <param name="size">Width and height in world units.</param>
+        /// <param name="texture">The texture to fill with. A different texture than the last draw costs a draw call.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="source">The part of the texture to read, in pixels. Null reads all of it.</param>
+        /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
+        public void FillRectangle(Vector2 xy, Vector2 size, Texture2D texture, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
+            DrawRectangle(xy, size, texture, Color.Transparent, 0f, cornerRadii, rotation, aaSize, source, mask);
+        }
+
+        // Points the texture fill of the quads from first on at the source, through each vertex's
+        // centered position in the rectangle. The clamp corners sit half a texel in, so the
+        // antialiasing fringe past the edge doesn't read the neighbors in an atlas.
+        private void MapTexture(int first, Texture2D texture, Vector2 size, RectangleF? source, bool borderIsFill) {
+            RectangleF s = source ?? new RectangleF(0f, 0f, texture.Width, texture.Height);
+            var texel = new Vector2(1f / texture.Width, 1f / texture.Height);
+            var uv0 = new Vector2(s.X, s.Y) * texel;
+            var uvSize = new Vector2(s.Width, s.Height) * texel;
+            Vector2 lo = Vector2.Min(uv0, uv0 + uvSize) + texel * 0.5f;
+            Vector2 hi = Vector2.Max(uv0, uv0 + uvSize) - texel * 0.5f;
+            // A source under a texel across has no inside, so it reads its middle.
+            if (lo.X > hi.X) lo.X = hi.X = uv0.X + uvSize.X * 0.5f;
+            if (lo.Y > hi.Y) lo.Y = hi.Y = uv0.Y + uvSize.Y * 0.5f;
+            var scale = new Vector2(size.X != 0f ? uvSize.X / size.X : 0f, size.Y != 0f ? uvSize.Y / size.Y : 0f);
+            Vector2 center = uv0 + uvSize * 0.5f;
+            for (int i = first; i < _vertexCount; i++) {
+                ref VertexShape v = ref _vertices[i];
+                Vector2 uv = center + new Vector2(v.TextureCoordinate.X, v.TextureCoordinate.Y) * scale;
+                v.FillCoord = new Vector4(uv.X, uv.Y, hi.X, hi.Y);
+                v.Meta3.X = lo.X;
+                v.Meta3.Y = lo.Y;
+                if (borderIsFill) {
+                    // The border is the fill, which the shader only sees when every lane matches.
+                    v.BorderCoord = v.FillCoord;
+                    v.Meta3.Z = lo.X;
+                    v.Meta3.W = lo.Y;
+                }
+            }
+        }
+
+        /// <summary>
         /// Draws a line with both a fill and a border. The end caps are rounded, and a line whose
         /// two points are the same draws as a circle. For a line through more than two points, use
         /// <see cref="DrawPath(ReadOnlySpan{Vector2}, float, Gradient, Gradient, float, PathJoin, PathCap, PathCap?, float, float, bool, DashStyle)"/>.
@@ -2989,13 +3059,7 @@ namespace Apos.Shapes {
         /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
         public void Draw(Texture2D texture, Matrix3x2 world, Matrix3x2? source = null, Color? mask = null) {
             PrepareQuad();
-            if (_runs[_runCount - 1].Texture is { } current && current != texture && _runs[_runCount - 1].FirstIndex != _indexCount) {
-                DrawRun previous = _runs[_runCount - 1];
-                ref DrawRun next = ref NextRun();
-                next.ClipSet = previous.ClipSet;
-                next.ClipCount = previous.ClipCount;
-            }
-            _runs[_runCount - 1].Texture = texture;
+            UseTexture(texture);
 
             Vector2 topLeft;
             Vector2 topRight;
@@ -3733,6 +3797,18 @@ namespace Apos.Shapes {
             public Texture2D? Texture; // Null until a texture quad lands in it, which lets it take any.
             public int ClipSet;        // Where its clips start in _clipSets.
             public int ClipCount;
+        }
+
+        // Seats the texture the next quad reads. A run holds one, so a different one starts the
+        // next run, under the same clips.
+        private void UseTexture(Texture2D texture) {
+            if (_runs[_runCount - 1].Texture is { } current && current != texture && _runs[_runCount - 1].FirstIndex != _indexCount) {
+                DrawRun previous = _runs[_runCount - 1];
+                ref DrawRun next = ref NextRun();
+                next.ClipSet = previous.ClipSet;
+                next.ClipCount = previous.ClipCount;
+            }
+            _runs[_runCount - 1].Texture = texture;
         }
 
         private ref DrawRun NextRun() {
