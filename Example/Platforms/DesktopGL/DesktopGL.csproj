@@ -16,7 +16,7 @@
   <ItemGroup>
     <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.5" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.5" />
-    <PackageReference Include="Apos.Input" Version="2.5.0" />
+    <PackageReference Include="Apos.Input" Version="3.2.2" />
 
     <ProjectReference Include="../../../Source/Apos.Shapes.csproj" />
   </ItemGroup>

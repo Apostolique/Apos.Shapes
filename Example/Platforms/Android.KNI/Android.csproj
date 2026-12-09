@@ -35,7 +35,7 @@
     <PackageReference Include="nkast.Kni.Platform.Android.GL" Version="4.3.9001" />
     <PackageReference Include="nkast.Xna.Framework.Content.Pipeline.Builder" Version="4.3.9001" />
 
-    <PackageReference Include="Apos.Input.KNI" Version="2.5.0" />
+    <PackageReference Include="Apos.Input.KNI" Version="3.2.2" />
 
     <ProjectReference Include="../../../Source/Apos.Shapes.KNI.csproj" />
   </ItemGroup>

@@ -55,7 +55,7 @@ namespace GameProject {
         }
 
         protected override void Update(GameTime gameTime) {
-            InputHelper.UpdateSetup();
+            InputHelper.UpdateSetup(gameTime);
             _fps.Update(gameTime);
 
             if (_quit.Pressed()) Exit();
@@ -150,7 +150,7 @@ namespace GameProject {
                     _hoveredTab = i;
                     if (_click.Pressed()) GoTo(i);
                 }
-                foreach (TouchLocation touch in InputHelper.NewTouchCollection) {
+                foreach (TouchLocation touch in InputHelper.NewTouch) {
                     if (touch.State == TouchLocationState.Pressed && r.Contains(touch.Position)) GoTo(i);
                 }
                 x += w + _tabGap;
