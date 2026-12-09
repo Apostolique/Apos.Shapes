@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `ShapePath.Prepare` bakes a path ahead of its first draw, and `ShapePath.Flatten` hands back an outline as a polyline.
 - `Measure.Path` measures a drawn `ShapePath`.
 - `FillRectangle` and `DrawRectangle` take a texture, with rounded corners and a border. (#47)
+- Support for MonoGame's WebGL2 browser platform.
 
 ## [0.10.1] - 2026-11-10
 

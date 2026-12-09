@@ -12,7 +12,11 @@ namespace Apos.Shapes {
     internal sealed class ShaderArchive {
         private ShaderArchive(byte[] file) {
             using var r = new BinaryReader(new MemoryStream(file));
-            if (r.ReadUInt32() != 0x50535041) throw new InvalidDataException("Not a packed shader.");
+            _lz = r.ReadUInt32() switch {
+                0x42535041 => false, // "APSB", Brotli
+                0x4C535041 => true,  // "APSL", see Lz in Tools/ShaderPack
+                _ => throw new InvalidDataException("Not a packed shader."),
+            };
             int chunkCount = r.ReadInt32();
             _chunkStarts = new int[chunkCount];
             _chunkLengths = new int[chunkCount];
@@ -70,10 +74,15 @@ namespace Apos.Shapes {
             return effect;
         }
 
-        private static byte[] Unpack(ReadOnlySpan<byte> packed, int size) {
+        private byte[] Unpack(ReadOnlySpan<byte> packed, int size) {
             var unpacked = new byte[size];
-#if KNI
-            // Gzip over long repeats turned into references; see Lz in Tools/ShaderPack.
+            if (!_lz) {
+                if (!BrotliDecoder.TryDecompress(packed, unpacked, out int written) || written != size) {
+                    throw new InvalidDataException("A packed shader chunk didn't unpack.");
+                }
+                return unpacked;
+            }
+            // Gzip over long repeats turned into references.
             using var gzip = new GZipStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress);
             using var tokens = new MemoryStream();
             gzip.CopyTo(tokens);
@@ -91,15 +100,9 @@ namespace Apos.Shapes {
                 for (int k = 0; k < length; k++) unpacked[o + k] = unpacked[from + k];
                 o += length;
             }
-#else
-            if (!BrotliDecoder.TryDecompress(packed, unpacked, out int written) || written != size) {
-                throw new InvalidDataException("A packed shader chunk didn't unpack.");
-            }
-#endif
             return unpacked;
         }
 
-#if KNI
         private static int Varint(byte[] data, ref int i) {
             int v = 0;
             for (int shift = 0; ; shift += 7) {
@@ -108,7 +111,6 @@ namespace Apos.Shapes {
                 if (b < 0x80) return v;
             }
         }
-#endif
 
         /// <summary>
         /// ShadowDusk declares the GL pixel shader mediump, which phones run as 16-bit floats that
@@ -127,6 +129,7 @@ namespace Apos.Shapes {
 
         private static readonly Dictionary<string, ShaderArchive> _loaded = new();
         private readonly byte[] _file;
+        private readonly bool _lz;
         private readonly int[] _chunkStarts;
         private readonly int[] _chunkLengths;
         private readonly int[] _chunkSizes;

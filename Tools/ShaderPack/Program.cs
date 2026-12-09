@@ -88,12 +88,12 @@ foreach (int key in chunkKeys) {
     chunks.Add(brotli ? Brotli(raw.ToArray()) : Gzip(Lz.Encode(raw.ToArray())));
 }
 
-// Layout, all integers little endian: "APSP", the chunk count and each chunk's packed length,
+// Layout, all integers little endian: "APSB" for Brotli chunks or "APSL" for LZ ones, the chunk count and each chunk's packed length,
 // the version count and each version's technique name, chunk, offset and length in its unpacked
 // chunk, then the chunks.
 using (var file = File.Create(output))
 using (var w = new BinaryWriter(file)) {
-    w.Write("APSP"u8);
+    w.Write(brotli ? "APSB"u8 : "APSL"u8);
     w.Write(chunks.Count);
     foreach (byte[] c in chunks) w.Write(c.Length);
     w.Write(entries.Count);
