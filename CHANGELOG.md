@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+- Nothing yet!
+
+## [0.11.0] - 2026-12-08
+
 ### Added
 
 - `ShapePath` holds outlines of lines, quadratic and cubic curves, and arcs.
@@ -548,7 +552,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Everything!
 
-[Unreleased]: https://github.com/Apostolique/Apos.Shapes/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/Apostolique/Apos.Shapes/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Apostolique/Apos.Shapes/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/Apostolique/Apos.Shapes/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/Apostolique/Apos.Shapes/compare/v0.9.4...v0.10.0
 [0.9.4]: https://github.com/Apostolique/Apos.Shapes/compare/v0.9.3...v0.9.4
