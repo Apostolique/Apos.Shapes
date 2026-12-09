@@ -184,11 +184,14 @@ namespace Apos.Shapes {
         }
 
 #if !KNI
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicProperties, "Microsoft.Xna.Framework.Graphics.Shader", "MonoGame.Framework")]
         private static int GetActiveProfile() {
             // MonoGame.Framework has the same assembly name for every platform, so ask
             // Shader.Profile (on an internal class) which bytecode the runtime expects.
             // The value doubles as the mgfx header profile byte: 0 = OpenGL, 1 = DirectX 11,
-            // 2 = DirectX 12, 80 = Vulkan. Public on the Native platform, so search both.
+            // 2 = DirectX 12, 80 = Vulkan. Public on the Native platform, so search both. The
+            // attribute keeps the trimmer from removing it in a trimmed build, like an Android
+            // release.
             var shader = typeof(Effect).Assembly.GetType("Microsoft.Xna.Framework.Graphics.Shader");
             var profile = shader?.GetProperty("Profile", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             if (profile?.GetValue(null) is int p) {
