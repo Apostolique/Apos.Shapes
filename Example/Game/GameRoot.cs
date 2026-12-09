@@ -4,6 +4,7 @@ using Apos.Shapes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 using MonoGame.Extended;
 
 namespace GameProject {
@@ -148,6 +149,9 @@ namespace GameProject {
                 if (r.Contains(MousePosition)) {
                     _hoveredTab = i;
                     if (_click.Pressed()) GoTo(i);
+                }
+                foreach (TouchLocation touch in InputHelper.NewTouchCollection) {
+                    if (touch.State == TouchLocationState.Pressed && r.Contains(touch.Position)) GoTo(i);
                 }
                 x += w + _tabGap;
             }

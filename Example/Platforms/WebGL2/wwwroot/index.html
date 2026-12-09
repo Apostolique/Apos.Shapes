@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Apos.Shapes</title>
+    <link rel="icon" href="./favicon.ico">
+    <style>
+        html, body { margin: 0; height: 100%; background: #030712; overscroll-behavior: none; }
+        #monogame-host { position: fixed; inset: 0; overflow: hidden; }
+        #canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+        #status { position: absolute; inset: 0; display: grid; place-items: center; color: #9ca3af; font: 16px system-ui, sans-serif; pointer-events: none; }
+        #status[hidden] { display: none; }
+    </style>
+</head>
+<body>
+    <main id="monogame-host">
+        <canvas id="canvas" aria-label="Apos.Shapes example"></canvas>
+        <p id="status" role="status">Loading...</p>
+    </main>
+    <script type="module">
+        const status = document.getElementById("status");
+        try {
+            const { start } = await import("./_monogame/monogame-web-host.js");
+            start({
+                root: document.getElementById("monogame-host"),
+                canvas: document.getElementById("canvas"),
+                onStatus: ({ message }) => { status.textContent = message; },
+                onFirstFrame: () => { status.hidden = true; },
+                onError: ({ stage, code, message }) => { status.textContent = `${stage}: ${code} - ${message}`; }
+            });
+        } catch (error) {
+            status.textContent = error instanceof Error ? error.message : String(error);
+        }
+    </script>
+</body>
+</html>
