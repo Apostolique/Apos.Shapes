@@ -25,11 +25,11 @@ Special thanks to [Inigo Quilez](https://iquilezles.org/) for doing a lot of the
 * Text solved from the font's own outlines in the shader. No atlas, so nothing picks a size up front and a glyph stays exact at any size, rotation, and zoom
 * SVG drawings solved the same way, fills and strokes, in the file's own colors and gradients or in one color of your own
 * Your own outlines of lines, curves and arcs, filled nonzero or even-odd and stroked, built once and drawn at any position, rotation and scale
-* Textures (`SpriteBatch` API)
+* Textures (`SpriteBatch` API), and rectangles filled with a texture, with rounded corners and a border
 * Clipping to rectangles that can be rounded, rotated, and nested inside each other
 * One batch for everything. Shapes, text, drawings, and textures mix in any order
 * Precompiled shaders embedded in the assembly using [ShadowDusk](https://github.com/kaltinril/ShadowDusk), in a small version for each mix of features so a game only waits on compiling what it draws. No need for Wine to build on Linux or macOS.
-* Works with MonoGame 3.8.2+ and [KNI](https://github.com/kniengine/kni)
+* Works with MonoGame 3.8.2+ and [KNI](https://github.com/kniengine/kni), on desktop, mobile, and in the browser
 
 ## Documentation
 

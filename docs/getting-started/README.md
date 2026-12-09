@@ -25,7 +25,7 @@ Import the library with:
 using Apos.Shapes;
 ```
 
-In your game's constructor, set the `GraphicsProfile` to `HiDef`. (If you're using this library with [KNI](https://github.com/kniengine/kni), set it to `FL10_0` instead.) This enables the features that the shader will use. By default, MonoGame uses the `Reach` profile.
+In your game's constructor, set the `GraphicsProfile` to `HiDef`. (If you're using this library with [KNI](https://github.com/kniengine/kni), set it to `FL10_0` instead.) This enables the features that the shader will use. By default, MonoGame uses the `Reach` profile. `HiDef` works on Android, iOS, and in the browser too.
 
 ```csharp
 public Game1() {

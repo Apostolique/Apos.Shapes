@@ -179,6 +179,8 @@ _sb.FillRectangle(new Vector2(100, 100), new Vector2(200, 100), Color.White, new
 
 ![A rectangle with a different radius on each corner](rectangle-corner-radii.png)
 
+A rectangle can also be filled with a texture. See [Textures](../textures/README.md#rounded-corners).
+
 `CornerRadii` also has shorter constructors. With two numbers, the first one is used for the top left and bottom right corners, the second one for the top right and bottom left corners. The radii are clamped so that they never exceed half of the rectangle's smaller side.
 
 ## Chamfer
