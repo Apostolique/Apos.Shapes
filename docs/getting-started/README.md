@@ -15,7 +15,7 @@ dotnet add package Apos.Shapes
 
 You can find other ways to install it on the [NuGet page](https://www.nuget.org/packages/Apos.Shapes/).
 
-The library ships with a precompiled shader that is embedded in its assembly. Nothing gets added to your content pipeline and no shader compiler (or Wine on Linux / macOS) is needed. The minimum supported MonoGame version is 3.8.2.
+The library ships with a precompiled shader that is embedded in its assembly. Nothing gets added to your content pipeline and no shader compiler (or Wine on Linux / macOS) is needed. The minimum supported MonoGame version is 3.8.4.
 
 ## Setup
 
@@ -45,19 +45,31 @@ protected override void LoadContent() {
 ShapeBatch _sb;
 ```
 
-The constructor warms up the shader, which gets the driver to compile it as early as possible instead of on the first frame that draws. It presents a frame to do that, so if your game already has something on screen, you can turn it off and call `Warmup()` when you're ready:
+The constructor warms up the shader, which gets the driver to compile it as early as possible instead of on the first frame that draws. It can present a black frame to do that, so if your game already has something on screen, you can turn it off and call `Warmup()` when you're ready:
 
 ```csharp
 _sb = new ShapeBatch(GraphicsDevice, warmup: false);
 ```
 
-The shader comes in smaller versions, each with some of the features in `ShapeFeatures`: dashes, gradients, text, ellipses and paths, clips, and ramps. Each one compiles the first time something draws with it. The smallest one, which is what the constructor warms up, draws every shape but ellipses and paths in flat colors. If your game draws text with gradients, you can warm up that version too:
+The shader comes in smaller versions, each with some of the features in `ShapeFeatures`: dashes, gradients, text, ellipses and paths, clips, and ramps. Each one compiles the first time something draws with it. The smallest one, which is what the constructor warms up, draws every shape but ellipses and paths in flat colors. If your game draws text and gradients, you can warm up the version with those instead:
 
 ```csharp
-_sb.Warmup(ShapeFeatures.Text | ShapeFeatures.Gradients);
+_sb = new ShapeBatch(GraphicsDevice, ShapeFeatures.Text | ShapeFeatures.Gradients);
 ```
 
-A batch draws with the version that has everything in it, so name the features your game draws together. Once a version has compiled, a batch that needs less keeps using it instead of waiting on a smaller one.
+That's one compile rather than two. `Warmup` takes the same features, for a version you only need later:
+
+```csharp
+_sb.Warmup(ShapeFeatures.Text | ShapeFeatures.Dashes);
+```
+
+A batch draws with the version that has everything in it, so name the features your game draws together. Once a version has compiled, every batch that needs less uses it instead of waiting on a smaller one.
+
+When you publish your game, `PublishReadyToRun` makes it start faster. .NET then compiles the library ahead of time instead of the first time each shape draws:
+
+```xml
+<PublishReadyToRun>true</PublishReadyToRun>
+```
 
 In your game's draw loop, call `Begin` and `End` and do your drawing between those two calls:
 

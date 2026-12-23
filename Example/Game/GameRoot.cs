@@ -30,8 +30,7 @@ namespace GameProject {
 
         protected override void LoadContent() {
             // Every page draws text, dashes, and gradients, so the full shader gets compiled up front.
-            _sb = new ShapeBatch(GraphicsDevice, warmup: false);
-            _sb.Warmup(ShapeFeatures.All);
+            _sb = new ShapeBatch(GraphicsDevice, ShapeFeatures.All);
 
             InputHelper.Setup(this);
 

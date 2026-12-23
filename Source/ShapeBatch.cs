@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
@@ -26,12 +27,26 @@ namespace Apos.Shapes {
         /// <param name="warmup">
         /// Runs <see cref="Warmup"/> so the driver compiles the shader as early as possible. You
         /// can pass false if something is already on screen when the batch gets built, since the
-        /// warmup clears it.
+        /// warmup can clear it.
         /// </param>
-        public ShapeBatch(GraphicsDevice graphicsDevice, Effect? effect = null, bool warmup = true) {
+        public ShapeBatch(GraphicsDevice graphicsDevice, Effect? effect = null, bool warmup = true) : this(graphicsDevice, effect, warmup ? ShapeFeatures.None : null) { }
+
+        /// <summary>
+        /// Creates a batch and warms up the version of the shader your game draws with, instead of
+        /// the smallest one. That's one compile rather than two when most of what you draw needs
+        /// the same features.
+        /// </summary>
+        /// <param name="graphicsDevice">The device to draw with.</param>
+        /// <param name="warmup">The features your game draws together. See <see cref="Warmup"/>.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="warmup"/> isn't a mix of <see cref="ShapeFeatures"/> values.</exception>
+        public ShapeBatch(GraphicsDevice graphicsDevice, ShapeFeatures warmup) : this(graphicsDevice, null, warmup) { }
+
+        private ShapeBatch(GraphicsDevice graphicsDevice, Effect? effect, ShapeFeatures? warmup) {
+            if (warmup is { } asked) CheckFeatures(asked, nameof(warmup));
             _graphicsDevice = graphicsDevice;
 
             _ownsEffect = effect == null;
+            _compiled = effect == null ? _builtInCompiled : new bool[FeatureSets];
             if (effect != null) {
                 _effect = new ShaderEffect(effect);
                 foreach (EffectTechnique technique in effect.Techniques) {
@@ -63,14 +78,17 @@ namespace Apos.Shapes {
             _blueNoise = BlueNoise.CreateTexture(graphicsDevice);
             _placeholder = new Texture2D(graphicsDevice, 1, 1);
 
-            if (warmup) {
-                // The driver caches the compile, so only the first batch presents. Every batch
-                // still draws, since each one has its own Effect that links on its own.
-                if (_warmed) {
-                    WarmupDraw();
+            if (warmup is { } wanted) {
+                // A version another batch compiled doesn't need the present, and neither does a
+                // replacement shader past the first batch. Both still draw, since each batch has
+                // its own Effect that links on its own.
+                int ready = Smallest((int)wanted, _compiled);
+                if (ready >= 0) {
+                    WarmupDraw((ShapeFeatures)ready);
+                } else if (_warmed && effect != null) {
+                    WarmupDraw(wanted);
                 } else {
-                    Warmup();
-                    _warmed = true;
+                    Warmup(wanted);
                 }
             }
         }
@@ -103,7 +121,7 @@ namespace Apos.Shapes {
         }
 
         /// <summary>
-        /// Presents one throwaway frame so the driver compiles the shader as early as possible
+        /// Draws one throwaway frame so the driver compiles the shader as early as possible
         /// instead of during the first frame that draws a shape.
         /// </summary>
         /// <remarks>
@@ -113,22 +131,33 @@ namespace Apos.Shapes {
         /// in it draws with a version that has both. Once a version has compiled, a batch that
         /// needs less draws with it rather than waiting on a smaller one.
         ///
-        /// The constructor warms up the version with none of them by default. It clears to black
-        /// and presents, so the screen should be blank. Does nothing while a render target is
-        /// bound, since the present isn't ours.
+        /// The constructor warms up the version with none of them by default. A driver can leave
+        /// part of the compile for the next present, so when the draw was slow enough to have
+        /// compiled something, this also clears to black and presents. The screen should be blank
+        /// for that. Does nothing while a render target is bound, since the present isn't ours.
         /// </remarks>
         /// <param name="features">The features to compile the shader with.</param>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="features"/> isn't a mix of <see cref="ShapeFeatures"/> values.</exception>
         /// <exception cref="InvalidOperationException">Called between <see cref="Begin"/> and <see cref="End"/>.</exception>
         public void Warmup(ShapeFeatures features = ShapeFeatures.None) {
-            if ((features & ~ShapeFeatures.All) != 0) throw new ArgumentOutOfRangeException(nameof(features));
+            CheckFeatures(features, nameof(features));
             if (_graphicsDevice.GetRenderTargets().Length > 0) return;
 
+            long start = Stopwatch.GetTimestamp();
             WarmupDraw(features);
+            _warmed = true;
+
+            // A quick draw came out of the driver's cache and left nothing behind, so the present
+            // would only wait on vsync.
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds < _warmDrawMilliseconds) return;
 
             // Cleared first so the present shows black instead of an unwritten backbuffer.
             _graphicsDevice.Clear(Color.Black);
             _graphicsDevice.Present();
+        }
+
+        private static void CheckFeatures(ShapeFeatures features, string name) {
+            if ((features & ~ShapeFeatures.All) != 0) throw new ArgumentOutOfRangeException(name);
         }
 
         /// <summary>
@@ -5487,7 +5516,10 @@ namespace Apos.Shapes {
         private const int _initialVertices = 2048 * 4;
         private const int _initialIndices = 2048 * 6;
 
+        // Whether any batch has run a warmup.
         private static bool _warmed = false;
+        // A warmup draw shorter than this didn't compile anything worth a present.
+        private const double _warmDrawMilliseconds = 30.0;
 
         private readonly GraphicsDevice _graphicsDevice;
         private VertexShape[] _vertices;
@@ -5563,10 +5595,11 @@ namespace Apos.Shapes {
         // doesn't have. A replacement with none of them draws with its current technique.
         private readonly EffectTechnique?[] _techniques = new EffectTechnique?[FeatureSets];
         private readonly ShaderEffect?[] _effects = new ShaderEffect?[FeatureSets];
-        // The techniques there are to draw with, and the ones this batch has drawn with and so has
-        // already paid to compile.
+        // The techniques there are to draw with, and the ones already paid to compile. Every batch
+        // on the built-in shader shares the second, since the driver compiles each version once.
         private readonly bool[] _available = new bool[FeatureSets];
-        private readonly bool[] _compiled = new bool[FeatureSets];
+        private readonly bool[] _compiled;
+        private static readonly bool[] _builtInCompiled = new bool[FeatureSets];
         private readonly bool _anyAvailable;
         // Goes up whenever a parameter changes, so each effect gets them again before it draws.
         private int _parameterVersion;
