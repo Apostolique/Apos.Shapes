@@ -59,6 +59,7 @@ namespace Apos.Shapes {
         private readonly Dictionary<int, BakedGlyph> _glyphs = new();
         private readonly Dictionary<int, BakedGlyph> _byCodePoint = new();
         private readonly Dictionary<long, int> _kerning = new();
+        private readonly Dictionary<(int Glyph, int Level), Vector2[][]> _outlines = new();
         private readonly List<GlyphCurve> _scratch = new();
         private readonly List<int> _starts = new();
         // A font outlives any one batch and nothing stops two of them being on different
@@ -146,17 +147,35 @@ namespace Apos.Shapes {
         private unsafe BakedGlyph Bake(int glyph) {
             int advance, bearing;
             StbTrueType.stbtt_GetGlyphHMetrics(_info, glyph, &advance, &bearing);
+            if (!ReadCurves(glyph)) return Blank(glyph, advance, bearing);
+            List<GlyphCurve> curves = _scratch;
+            List<int> starts = _starts;
 
+            int x1, y1, x2, y2;
+            StbTrueType.stbtt_GetGlyphBox(_info, glyph, &x1, &y1, &x2, &y2);
+            BakedGlyph baked = GlyphBake.Bake(curves, glyph, advance, bearing, x1, y1, x2, y2, UnitsPerEm, MaxCurves);
+            if (baked.Clamped > 0 && MaxCurves < GlyphBake.DenseCurves) {
+                baked = GlyphBake.Bake(curves, glyph, advance, bearing, x1, y1, x2, y2, UnitsPerEm, GlyphBake.DenseCurves);
+            }
+            if (baked.Clamped > 0) {
+                baked.Tiles = GlyphBake.Tile(Contours(curves, starts), glyph, x1, y1, x2, y2, UnitsPerEm, baked.Clamped);
+            }
+            return baked;
+        }
+
+        // Reads a glyph's outline into _scratch in design units, and where each contour starts into
+        // _starts. False when there's nothing to draw.
+        private unsafe bool ReadCurves(int glyph) {
             StbTrueType.stbtt_vertex* verts;
             int count = StbTrueType.stbtt_GetGlyphShape(_info, glyph, &verts);
-            if (count == 0) return Blank(glyph, advance, bearing);
+            if (count == 0) return false;
 
             // Cubics come from CFF outlines. The Slug solver is quadratic only, so an OTF glyph
             // bakes blank rather than baking something that is not the glyph.
             for (int v = 0; v < count; v++) {
                 if (verts[v].type == StbTrueType.STBTT_vcubic) {
                     StbTrueType.stbtt_FreeShape(_info, verts);
-                    return Blank(glyph, advance, bearing);
+                    return false;
                 }
             }
 
@@ -194,18 +213,43 @@ namespace Apos.Shapes {
                 y = ny;
             }
             StbTrueType.stbtt_FreeShape(_info, verts);
-            if (curves.Count == 0) return Blank(glyph, advance, bearing);
+            return curves.Count > 0;
+        }
 
-            int x1, y1, x2, y2;
-            StbTrueType.stbtt_GetGlyphBox(_info, glyph, &x1, &y1, &x2, &y2);
-            BakedGlyph baked = GlyphBake.Bake(curves, glyph, advance, bearing, x1, y1, x2, y2, UnitsPerEm, MaxCurves);
-            if (baked.Clamped > 0 && MaxCurves < GlyphBake.DenseCurves) {
-                baked = GlyphBake.Bake(curves, glyph, advance, bearing, x1, y1, x2, y2, UnitsPerEm, GlyphBake.DenseCurves);
+        // A glyph's contours as polylines in em units, y up, for stroking. They stay within a
+        // tenth of a pixel of the curves at the given pixels per em, rounded up to a power of
+        // two so a glyph that changes size only flattens again once in a while.
+        internal Vector2[][] Outline(int glyph, float pixelsPerEm) {
+            int level = Math.Clamp((int)MathF.Ceiling(MathF.Log2(pixelsPerEm / 16f)), 0, 10);
+            lock (_gate) {
+                ObjectDisposedException.ThrowIf(_disposed, typeof(ShapeFont));
+                if (_outlines.TryGetValue((glyph, level), out Vector2[][]? lines)) return lines;
+                lines = ReadCurves(glyph) ? Flatten(0.1f / (16 << level)) : [];
+                _outlines[(glyph, level)] = lines;
+                return lines;
             }
-            if (baked.Clamped > 0) {
-                baked.Tiles = GlyphBake.Tile(Contours(curves, starts), glyph, x1, y1, x2, y2, UnitsPerEm, baked.Clamped);
+        }
+
+        private Vector2[][] Flatten(float tolerance) {
+            var lines = new List<Vector2[]>();
+            var points = new List<Vector2>();
+            foreach (List<GlyphCurve> contour in Contours(_scratch, _starts)) {
+                points.Clear();
+                foreach (GlyphCurve c in contour) {
+                    Vector2 p1 = c.P1 / UnitsPerEm, p2 = c.P2 / UnitsPerEm, p3 = c.P3 / UnitsPerEm;
+                    // A quadratic cut into n even steps strays from its chords by a quarter of
+                    // its second difference over n squared.
+                    float bend = (p1 - 2f * p2 + p3).Length() * 0.25f;
+                    int steps = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(bend / tolerance)), 1, 64);
+                    for (int i = 0; i < steps; i++) {
+                        float t = i / (float)steps;
+                        float s = 1f - t;
+                        points.Add(p1 * (s * s) + p2 * (2f * s * t) + p3 * (t * t));
+                    }
+                }
+                lines.Add(points.ToArray());
             }
-            return baked;
+            return lines.ToArray();
         }
 
         // The outline split back into its closed contours.

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `DrawString` takes a border color and thickness.
 - The rectangle and chamfer calls take a `RectangleF` in place of a corner and a size.
 - `ShapeBatch` has a constructor that takes the `ShapeFeatures` to warm up.
 

@@ -3466,6 +3466,12 @@ namespace Apos.Shapes {
         /// <exception cref="ArgumentNullException"><paramref name="font"/> is null.</exception>
         /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
         public void DrawString(ShapeFont font, ReadOnlySpan<char> text, Vector2 position, float size, Gradient fill, float rotation = 0f, Vector2 origin = default, float aaSize = 1.5f) {
+            DrawStringCore(font, text, position, size, fill, 0f, PathJoin.Round, rotation, origin, aaSize);
+        }
+
+        // One pass over a string: its fills, or the strokes along its outlines when radius is
+        // above 0.
+        private void DrawStringCore(ShapeFont font, ReadOnlySpan<char> text, Vector2 position, float size, Gradient fill, float radius, PathJoin join, float rotation, Vector2 origin, float aaSize) {
             ArgumentNullException.ThrowIfNull(font);
             if (text.IsEmpty) return;
 
@@ -3511,7 +3517,11 @@ namespace Apos.Shapes {
                 if (g.HasOutline) {
                     var at = new Vector2(position.X + penX * cos - penY * sin,
                                          position.Y + penX * sin + penY * cos);
-                    DrawGlyphQuad(g, at, glyphScale, fill, sin, cos, aaSize);
+                    if (radius > 0f) {
+                        StrokeGlyph(f, g, at, size, fill, radius, join, sin, cos, aaSize);
+                    } else {
+                        DrawGlyphQuad(g, at, glyphScale, fill, sin, cos, aaSize);
+                    }
                 }
                 penX += g.Advance * scale;
                 prev = g.Glyph;
@@ -3530,6 +3540,63 @@ namespace Apos.Shapes {
         /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
         public void DrawString(ShapeFont font, string text, Vector2 position, float size, Gradient fill, float rotation = 0f, Vector2 origin = default, float aaSize = 1.5f) {
             DrawString(font, text.AsSpan(), position, size, fill, rotation, origin, aaSize);
+        }
+        /// <summary>
+        /// Draws a string with a border around every letter. The border grows outward, so the
+        /// letters keep their shape, and it sits behind the fills of the whole string, so it never
+        /// covers a neighbor. A border in the fill's own color makes the text bolder.
+        ///
+        /// The border is drawn as a path, which takes many more quads than the letters do. It
+        /// needs <see cref="ShapeFeatures.EllipsesAndPaths"/> next to
+        /// <see cref="ShapeFeatures.Text"/> in a warmup. A translucent fill shows the border
+        /// through it.
+        /// </summary>
+        /// <param name="font">The font to draw with.</param>
+        /// <param name="text">The text to draw. A newline starts a line, a carriage return is skipped.</param>
+        /// <param name="position">Top left of the first line, before the origin is taken off. The border doesn't move the text.</param>
+        /// <param name="size">Em size in world units.</param>
+        /// <param name="fill">Color or gradient the glyphs are filled with.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">How far the border reaches past the letters, in world units.</param>
+        /// <param name="rotation">Angle in radians, turned around <paramref name="position"/>.</param>
+        /// <param name="origin">The point rotation turns around, in world units out from the top left corner.</param>
+        /// <param name="join">How the border goes around a letter's corners.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="font"/> is null.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void DrawString(ShapeFont font, ReadOnlySpan<char> text, Vector2 position, float size, Gradient fill, Gradient border, float thickness = 1f, float rotation = 0f, Vector2 origin = default, PathJoin join = PathJoin.Round, float aaSize = 1.5f) {
+            if (thickness > 0f) DrawStringCore(font, text, position, size, border, thickness, join, rotation, origin, aaSize);
+            DrawStringCore(font, text, position, size, fill, 0f, join, rotation, origin, aaSize);
+        }
+        /// <summary>Draws a string with a border around every letter. See the span overload.</summary>
+        /// <param name="font">The font to draw with.</param>
+        /// <param name="text">The text to draw. A newline starts a line, a carriage return is skipped.</param>
+        /// <param name="position">Top left of the first line, before the origin is taken off. The border doesn't move the text.</param>
+        /// <param name="size">Em size in world units.</param>
+        /// <param name="fill">Color or gradient the glyphs are filled with.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">How far the border reaches past the letters, in world units.</param>
+        /// <param name="rotation">Angle in radians, turned around <paramref name="position"/>.</param>
+        /// <param name="origin">The point rotation turns around, in world units out from the top left corner.</param>
+        /// <param name="join">How the border goes around a letter's corners.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="font"/> is null.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void DrawString(ShapeFont font, string text, Vector2 position, float size, Gradient fill, Gradient border, float thickness = 1f, float rotation = 0f, Vector2 origin = default, PathJoin join = PathJoin.Round, float aaSize = 1.5f) {
+            DrawString(font, text.AsSpan(), position, size, fill, border, thickness, rotation, origin, join, aaSize);
+        }
+
+        // A stroke centered on a glyph's outline. Half of it lands inside the letter, where the
+        // fill covers it.
+        private void StrokeGlyph(GlyphFont font, BakedGlyph g, Vector2 pen, float size, in Gradient paint, float radius, PathJoin join, float sin, float cos, float aaSize) {
+            UpdatePixelSize(pen, (g.Max - g.Min).Length() * MathF.Abs(size));
+            foreach (Vector2[] line in font.Outline(g.Glyph, MathF.Abs(size) / _pixelSize)) {
+                Span<Vector2> pts = Scratch(ref _outlinePoints, line.Length);
+                for (int i = 0; i < line.Length; i++) {
+                    pts[i] = GlyphCorner(line[i], pen, new Vector2(size, size), sin, cos);
+                }
+                DrawPathUniform(pts, radius, paint, paint, 0f, join, PathCap.Round, PathCap.Round, 4f, aaSize, true, default, false);
+            }
         }
 
         /// <summary>

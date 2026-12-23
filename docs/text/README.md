@@ -19,9 +19,9 @@ ShapeBatch _sb;
 ShapeFont _font;
 ```
 
-There's a `byte[]` overload too. Reading the file is the expensive part, so load a font once and keep it. One `ShapeFont` can back any number of batches at the same time, and everything on it is safe to call from any thread. It's `IDisposable`, and a font you never dispose holds onto its file bytes for the life of the process.
+There's a `byte[]` overload too. Reading the file is the expensive part, so load a font once and keep it. One `ShapeFont` can back any number of batches at the same time, and everything on it is safe to call from any thread. It's `IDisposable`, which gives its memory back early. Using a font after that throws.
 
-A font this can't draw throws at load. If the bytes come from somewhere you don't control, `ShapeFont.TryLoad` asks instead of throwing:
+A font this can't draw throws at load. If the bytes come from somewhere you don't control, `ShapeFont.TryLoad` returns false instead of throwing:
 
 ```csharp
 if (!ShapeFont.TryLoad(bytes, out ShapeFont? font)) {
@@ -138,6 +138,26 @@ A local gradient reads its two points in the line's own box, the one `MeasureStr
 
 Alpha lives in the fill's colors, so translucent text is a fill whose colors are translucent. `new Color(255, 255, 255, 128)` draws a half transparent white line, and two stops with different alphas fade a line out along its length.
 
+## Border, bold and shadow
+
+Pass a second color and a thickness to put a border around every letter:
+
+```csharp
+_sb.DrawString(_font, "Border", new Vector2(16, 16), 40f, Color.White, new Color(220, 38, 38), 3f);
+_sb.DrawString(_font, "Bold", new Vector2(210, 16), 40f, Color.White, Color.White, 1f);
+
+_sb.DrawString(_font, "Shadow", new Vector2(363, 19), 40f, new Color(96, 165, 250));
+_sb.DrawString(_font, "Shadow", new Vector2(360, 16), 40f, Color.White);
+```
+
+![The word Border with a red border, the word Bold in heavy letters, and the word Shadow over a blue copy of itself](border.png)
+
+The border grows outward from the letters, so they keep their shape. A border in the same color as the fill makes the text bolder. A font with a real bold file looks better though. A hard shadow is the same string drawn first with an offset.
+
+The border goes behind the whole string and takes a `Gradient` too. It doesn't change what `MeasureString` returns. `join` picks how it goes around corners: `PathJoin.Round`, `PathJoin.Miter` or `PathJoin.Bevel`.
+
+A border costs ~50 quads per letter, while the letter itself costs one. That's nothing for titles and labels, but it adds up over pages of text. A see-through border also comes out darker where its pieces overlap, so it looks best opaque. To compile its shader ahead of time, warm up `ShapeFeatures.Text | ShapeFeatures.EllipsesAndPaths`.
+
 ## Limits
 
 Only TrueType outlines work. Most `.otf` files describe their glyphs with cubic curves in a `CFF` table instead, and this solver is quadratic only, so loading one throws a `NotSupportedException`. `TryLoad` is how you check without a `try`.
@@ -150,7 +170,7 @@ On KNI's GL backends (WebGL, GLES, and desktop GL) the outlines are stored to wi
 
 ## Coming from FontStashSharp
 
-The FontStashSharp API is gone and the dependency with it. A `FontSystem` plus `GetFont(size)` is one `ShapeFont` and a `size` argument on the call, and character spacing, line spacing, `TextStyle`, and `FontSystemEffect` have no replacement.
+The FontStashSharp API is gone and the dependency with it. A `FontSystem` plus `GetFont(size)` is one `ShapeFont` and a `size` argument on the call, and character spacing, line spacing, and `TextStyle` have no replacement. For `FontSystemEffect.Stroked`, see [Border, bold and shadow](#border-bold-and-shadow).
 
 ## Follow up
 
