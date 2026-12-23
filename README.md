@@ -29,7 +29,7 @@ Special thanks to [Inigo Quilez](https://iquilezles.org/) for doing a lot of the
 * Clipping to rectangles that can be rounded, rotated, and nested inside each other
 * One batch for everything. Shapes, text, drawings, and textures mix in any order
 * Precompiled shaders embedded in the assembly using [ShadowDusk](https://github.com/kaltinril/ShadowDusk), in a small version for each mix of features so a game only waits on compiling what it draws. No need for Wine to build on Linux or macOS.
-* Works with MonoGame 3.8.2+ and [KNI](https://github.com/kniengine/kni), on desktop, mobile, and in the browser
+* Works with MonoGame 3.8.4+ and [KNI](https://github.com/kniengine/kni), on desktop, mobile, and in the browser
 
 ## Documentation
 
