@@ -39,6 +39,13 @@ _sb.Draw(_texture, new Vector2(400, 175), Color.White, MathF.PI / 4f, new Vector
 
 ![A stretched texture and a rotated scaled texture](textures-overloads.png)
 
+Textures need premultiplied alpha, or see-through edges come out too bright. The content pipeline does that for you. `Texture2D.FromStream` doesn't unless you ask it to:
+
+```csharp
+using Stream stream = File.OpenRead("image.png");
+var texture = Texture2D.FromStream(GraphicsDevice, stream, DefaultColorProcessors.PremultiplyAlpha);
+```
+
 ## Rounded corners
 
 `FillRectangle` and `DrawRectangle` take a texture in place of a color. The texture stretches over the rectangle, and the corners round the same way they do on a shape. A source rectangle picks the part of the texture to read:

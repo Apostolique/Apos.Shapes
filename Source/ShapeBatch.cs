@@ -272,7 +272,10 @@ namespace Apos.Shapes {
         /// </summary>
         /// <param name="view">Camera transform. Defaults to identity.</param>
         /// <param name="projection">Defaults to an orthographic projection over the current viewport, with y pointing down.</param>
-        /// <param name="blendState">Defaults to <see cref="BlendState.AlphaBlend"/>. Colors are not premultiplied.</param>
+        /// <param name="blendState">
+        /// Defaults to <see cref="BlendState.AlphaBlend"/>. Colors are not premultiplied, but textures
+        /// have to be, whichever state you pass.
+        /// </param>
         /// <param name="samplerState">Defaults to <see cref="SamplerState.LinearClamp"/>. Only textures and text read it.</param>
         /// <param name="depthStencilState">Defaults to <see cref="DepthStencilState.None"/>.</param>
         /// <param name="rasterizerState">Defaults to <see cref="RasterizerState.CullCounterClockwise"/>.</param>
@@ -305,7 +308,7 @@ namespace Apos.Shapes {
             _isPerspective = _worldToClip.M14 != 0f || _worldToClip.M24 != 0f;
             _pixelSize = PixelSizeAt(Vector2.Zero);
 
-            _blendState = blendState ?? BlendState.AlphaBlend;
+            _blendState = blendState != null ? Premultiplied(blendState) : BlendState.AlphaBlend;
             _samplerState = samplerState ?? SamplerState.LinearClamp;
             _depthStencilState = depthStencilState ?? DepthStencilState.None;
             _rasterizerState = rasterizerState ?? RasterizerState.CullCounterClockwise;

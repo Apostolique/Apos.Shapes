@@ -17,12 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `DrawRectangle` and `BorderRectangle` have a default `thickness` of 1, and `DrawRectangle` has square corners by default.
 - Creating a `ShapeBatch` is faster once the shader has compiled.
+- Textures have to be premultiplied with `BlendState.Additive` and `BlendState.NonPremultiplied`, like with the default.
 - Using a `ShapeFont` after disposing it throws an `ObjectDisposedException`.
 
 ### Fixed
 
 - Loading a cut off or damaged font no longer crashes the game.
 - A `ShapeFont` that's never disposed no longer leaks its file.
+- `BlendState.Additive` and `BlendState.NonPremultiplied` no longer draw see-through shapes too dark.
 
 ## [0.11.1] - 2026-12-08
 

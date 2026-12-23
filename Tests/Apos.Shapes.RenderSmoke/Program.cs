@@ -39,6 +39,7 @@ internal sealed class SmokeGame : Game {
         SquashedDrawingStaysInsideItsBox(horizontal: true);
         SquashedDrawingStaysInsideItsBox(horizontal: false);
 
+        AdditiveAddsTheColor();
         LayerFadesAsOne();
         LayerBlurSpreads();
         LayersKeepTheTarget(RenderTargetUsage.PreserveContents);
@@ -164,6 +165,18 @@ internal sealed class SmokeGame : Game {
               $"dense shape at {h} px: bottom bar is solid along its length");
     }
 
+    // Half of a red added to black is half red, whether it's added by the batch or by a layer.
+    private void AdditiveAddsTheColor() {
+        var half = new Color(255, 0, 0, 128);
+        Color batch = Get(Draw(RenderTargetUsage.PreserveContents, b => b.FillCircle(new Vector2(50, 50), 30, half), blend: BlendState.Additive), Height, 50, 50);
+        Color layer = Get(Draw(RenderTargetUsage.PreserveContents, b => {
+            b.PushLayer(blend: BlendState.Additive);
+            b.FillCircle(new Vector2(50, 50), 30, half);
+            b.PopLayer();
+        }), Height, 50, 50);
+        Check(Math.Abs(batch.R - 128) <= 2 && Math.Abs(layer.R - 128) <= 2, $"additive adds the color once ({batch} from the batch, {layer} from a layer)");
+    }
+
     // Two circles that overlap in a half opaque layer. The overlap must not come out darker.
     private void LayerFadesAsOne() {
         Color[] px = Draw(RenderTargetUsage.PreserveContents, batch => {
@@ -207,7 +220,7 @@ internal sealed class SmokeGame : Game {
         Check(IsRed(Get(px, Height, 20, 20)) && IsBlack(Get(px, Height, 5, 95)) && Get(px, Height, 70, 50).G > 100, $"layers keep what's in a {usage} target");
     }
 
-    private Color[] Draw(RenderTargetUsage usage, Action<ShapeBatch> draw, Action<ShapeBatch>? before = null) {
+    private Color[] Draw(RenderTargetUsage usage, Action<ShapeBatch> draw, Action<ShapeBatch>? before = null, BlendState? blend = null) {
         using var target = new RenderTarget2D(GraphicsDevice, Height, Height, false, SurfaceFormat.Color, DepthFormat.None, 0, usage);
         using var batch = new ShapeBatch(GraphicsDevice);
         GraphicsDevice.SetRenderTarget(target);
@@ -217,7 +230,7 @@ internal sealed class SmokeGame : Game {
             before(batch);
             batch.End();
         }
-        batch.Begin();
+        batch.Begin(blendState: blend);
         draw(batch);
         batch.End();
         GraphicsDevice.SetRenderTarget(null);

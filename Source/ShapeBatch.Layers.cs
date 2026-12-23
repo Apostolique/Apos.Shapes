@@ -153,8 +153,8 @@ namespace Apos.Shapes {
             return PixelSizeAt(new Vector2(m.M21 * m.M42 - m.M22 * m.M41, m.M12 * m.M41 - m.M11 * m.M42) / det);
         }
 
-        // A layer is premultiplied, so a state that multiplies the source by its alpha, like
-        // Additive, would do it a second time.
+        // Everything the shader draws comes out premultiplied, so a state that multiplies the source
+        // by its alpha, like Additive, would do it a second time.
         private BlendState Premultiplied(BlendState blend) {
             if (blend.ColorSourceBlend != Blend.SourceAlpha && blend.AlphaSourceBlend != Blend.SourceAlpha) return blend;
             if (!_premultiplied.TryGetValue(blend, out BlendState? state)) {
@@ -597,8 +597,6 @@ namespace Apos.Shapes {
         private void DisposeLayers() {
             foreach (Target target in _targets) target.Texture.Dispose();
             _targets.Clear();
-            foreach (BlendState state in _premultiplied.Values) state.Dispose();
-            _premultiplied.Clear();
             _layerEffect?.Dispose();
         }
 
@@ -616,6 +614,7 @@ namespace Apos.Shapes {
         private Layer? _layer;
         // The first of the clips that applies to draws. The ones before it apply to a layer.
         private int _clipFloor;
+        // Never disposed, since the device can still have one set after the batch is gone.
         private readonly Dictionary<BlendState, BlendState> _premultiplied = new();
 
         // What was bound before the layers, and a copy of what's in it when it would get lost.
