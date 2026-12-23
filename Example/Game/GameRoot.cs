@@ -48,6 +48,7 @@ namespace GameProject {
                 new ColorsPage(_sb, _font),
                 new BlurPage(_sb, _font),
                 new ClippingPage(_sb, _font),
+                new LayersPage(_sb, _font),
                 new TextPage(_sb, _font),
                 new SvgAndTexturesPage(_sb, _font, assets),
             ];
@@ -168,7 +169,7 @@ namespace GameProject {
                     _sb.DrawRectangle(at, size, i == _hoveredTab ? TWColor.Gray800 : TWColor.Gray900, TWColor.Gray800, 1f, _tabHeight * 0.5f);
                 }
                 Color text = i == _page ? TWColor.Gray950 : i == _hoveredTab ? TWColor.Gray100 : TWColor.Gray400;
-                _sb.DrawString(_font, $"{(i + 1) % 10} {_pages[i].Name}", at + new Vector2(_tabPadding, 5f), _tabText, text);
+                _sb.DrawString(_font, TabText(i), at + new Vector2(_tabPadding, 5f), _tabText, text);
                 x += w + _tabGap;
             }
         }
@@ -185,7 +186,9 @@ namespace GameProject {
             }
         }
 
-        private float TabWidth(int i) => _font.MeasureString($"0 {_pages[i].Name}", _tabText).X + _tabPadding * 2f;
+        // The number is the key that opens the page, and there are only ten of those.
+        private string TabText(int i) => i < 10 ? $"{(i + 1) % 10} {_pages[i].Name}" : _pages[i].Name;
+        private float TabWidth(int i) => _font.MeasureString(TabText(i), _tabText).X + _tabPadding * 2f;
         private float TabsTop => GraphicsDevice.Viewport.Height - _tabHeight - 10f;
         private float TabsLeft() {
             float total = -_tabGap;

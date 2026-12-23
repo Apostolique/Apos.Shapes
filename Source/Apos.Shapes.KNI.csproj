@@ -57,6 +57,7 @@
   <ItemGroup>
     <AposShaderPack Include="knifx;kni.dx11" />
     <EmbeddedResource Include="@(AposShaderPack->'$(AposShaderDir)apos-shapes.%(Identity).pack')" LogicalName="Apos.Shapes.%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="@(AposShaderPack->'$(AposShaderDir)apos-layers.%(Identity).pack')" LogicalName="Apos.Shapes.%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
 
   <Target Name="CompileAposShader" BeforeTargets="BeforeBuild"
@@ -72,6 +73,19 @@
     </PropertyGroup>
     <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.knifx.pack&quot; gl lz vs_3_0 ps_3_0 --target-runtime kni-knifx-v12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
     <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.kni.dx11.pack&quot; bytecode lz VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+  </Target>
+
+  <!-- The small shader behind layers, packed on its own so that games without them never load it. -->
+  <Target Name="CompileAposLayersShader" BeforeTargets="BeforeBuild"
+          Inputs="Content/apos-layers.fx;../Tools/ShaderPack/Program.cs;$(MSBuildProjectFullPath);../.config/dotnet-tools.json"
+          Outputs="@(AposShaderPack->'$(AposShaderDir)apos-layers.%(Identity).pack')">
+    <MakeDir Directories="$(AposShaderDir)" />
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <PropertyGroup>
+      <_AposShaderPack>dotnet run --project ../Tools/ShaderPack/ShaderPack.csproj -c Release -- layers Content/apos-layers.fx</_AposShaderPack>
+    </PropertyGroup>
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-layers.knifx.pack&quot; gl lz vs_3_0 ps_3_0 --target-runtime kni-knifx-v12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-layers.kni.dx11.pack&quot; bytecode lz VS_SHADERMODEL PS_SHADERMODEL /Profile:DirectX_11" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
   </Target>
 
   <!-- The packed copy of the readme needs absolute image URLs: nuget.org only renders

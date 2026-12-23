@@ -17,7 +17,7 @@ namespace Apos.Shapes {
     /// also takes a <see cref="Gradient"/>.
     /// This needs the <c>HiDef</c> profile, or <c>FL10_0</c> on KNI.
     /// </summary>
-    public class ShapeBatch : IDisposable {
+    public partial class ShapeBatch : IDisposable {
         /// <param name="graphicsDevice">The device to draw with.</param>
         /// <param name="effect">
         /// A replacement for the built-in shader. Leave it null, which loads the one embedded in
@@ -3928,7 +3928,9 @@ namespace Apos.Shapes {
         /// <param name="rotation">Rotation of the clip rectangle around its center in radians.</param>
         /// <param name="aaSize">Antialiasing band width of the clip edge in pixels. 0 gives a hard scissor edge.</param>
         public void SetClipRect(RectangleF? clipRect, float rounding = 0f, float rotation = 0f, float aaSize = 1.5f) {
-            _clips.Clear();
+            // A layer's clips are its own; the ones around it stay.
+            int first = _openLayers.Count > 0 ? _openLayers[^1].ClipBase : 0;
+            _clips.RemoveRange(first, _clips.Count - first);
             if (clipRect != null) _clips.Add(new Clip(clipRect.Value, rounding, rotation, aaSize));
             _clipsChanged = true;
         }
@@ -3952,7 +3954,7 @@ namespace Apos.Shapes {
         /// <summary>Takes off the clip the last <see cref="PushClip"/> added.</summary>
         /// <exception cref="InvalidOperationException">No clip is active.</exception>
         public void PopClip() {
-            if (_clips.Count == 0) {
+            if (_clips.Count == (_openLayers.Count > 0 ? _openLayers[^1].ClipBase : 0)) {
                 throw new InvalidOperationException("PopClip was called with no clip active.");
             }
             _clips.RemoveAt(_clips.Count - 1);
@@ -3996,7 +3998,7 @@ namespace Apos.Shapes {
         // frames and then four sizes, and the count comes back.
         private int ResolveClips() {
             int count = 0;
-            for (int i = _clips.Count - 1; i >= 0 && count < _clipFrames.Length; i--) {
+            for (int i = _clips.Count - 1; i >= _clipFloor && count < _clipFrames.Length; i--) {
                 bool redundant = false;
                 // Only a clip pushed after this one counts, since that one has already been kept
                 // or skipped for one that holds still less. An earlier one might not fit.
@@ -4025,6 +4027,8 @@ namespace Apos.Shapes {
             public Texture2D? Texture; // Null until a texture quad lands in it, which lets it take any.
             public int ClipSet;        // Where its clips start in _clipSets.
             public int ClipCount;
+            public Layer? Layer;     // The layer it draws into, or null for the batch's own target.
+            public Layer? Composite; // The layer whose quad it is, which is all it holds then.
         }
 
         // Seats the texture the next quad reads. A run holds one, so a different one starts the
@@ -4044,6 +4048,7 @@ namespace Apos.Shapes {
                 if (_runCount == _runs.Length) Array.Resize(ref _runs, _runs.Length * 2);
                 _runs[_runCount++] = new DrawRun { FirstIndex = _indexCount };
             }
+            _runs[_runCount - 1].Layer = _layer;
             return ref _runs[_runCount - 1];
         }
 
@@ -4196,13 +4201,16 @@ namespace Apos.Shapes {
         /// <summary>
         /// Ends the batch and sends everything drawn since <see cref="Begin"/> to the GPU.
         /// </summary>
-        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called, or a path is still open.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called, or a path or a layer is still open.</exception>
         public void End() {
             if (!_beginCalled) {
                 throw new InvalidOperationException("Begin must be called before calling End.");
             }
             if (_pathOpen) {
                 throw new InvalidOperationException("EndPath or ClosePath must be called before calling End.");
+            }
+            if (_openLayers.Count > 0) {
+                throw new InvalidOperationException("PopLayer must be called before calling End.");
             }
             _beginCalled = false;
 
@@ -4227,6 +4235,7 @@ namespace Apos.Shapes {
                 _placeholder.Dispose();
                 _rampAtlas?.Dispose();
                 _glyphAtlas?.Dispose();
+                DisposeLayers();
                 if (_ownsEffect) {
                     _effect?.Effect.Dispose();
                     foreach (ShaderEffect? effect in _effects) {
@@ -4238,8 +4247,12 @@ namespace Apos.Shapes {
         }
 
         private void Flush() {
-            if (_indexCount == 0) return;
+            if (_indexCount == 0) {
+                FinishLayers();
+                return;
+            }
 
+            bool layers = PlanLayers();
             UploadRamps();
             UploadGlyphs();
             _parameterVersion++;
@@ -4263,30 +4276,13 @@ namespace Apos.Shapes {
                 _indicesChanged = false;
             }
 
-            _vertexBuffer.SetData(_vertices, 0, _vertexCount, SetDataOptions.Discard);
+            _vertexBuffer.SetData(_vertices, 0, layers ? _vertexCount + 4 : _vertexCount, SetDataOptions.Discard);
             _graphicsDevice.SetVertexBuffer(_vertexBuffer);
 
             _graphicsDevice.Indices = _indexBuffer;
 
-            _graphicsDevice.BlendState = _blendState;
-            _graphicsDevice.SamplerStates[0] = _samplerState;
-            _graphicsDevice.DepthStencilState = _depthStencilState;
-            _graphicsDevice.RasterizerState = _rasterizerState;
-
-            int clipSet = -1;
-            for (int r = 0; r < _runCount; r++) {
-                ref DrawRun run = ref _runs[r];
-                int end = r + 1 < _runCount ? _runs[r + 1].FirstIndex : _indexCount;
-                if (end == run.FirstIndex) continue;
-                if (run.ClipSet != clipSet) {
-                    clipSet = run.ClipSet;
-                    _clipSets.CopyTo(clipSet, _clipFrames, 0, 4);
-                    _clipSets.CopyTo(clipSet + 4, _clipSizes, 0, 4);
-                    _clipCount = run.ClipCount;
-                    _parameterVersion++;
-                }
-                DrawSplit(run.Texture, run.FirstIndex, end - run.FirstIndex, run.ClipCount > 0 ? (int)ShapeFeatures.Clips : 0);
-            }
+            if (layers) DrawLayers();
+            DrawRuns(null, 0, _runCount);
 
             _vertexCount = 0;
             _indexCount = 0;
@@ -4297,6 +4293,55 @@ namespace Apos.Shapes {
             // Everything packed so far is drawn, so the rows it referenced are free to recycle.
             _ramps.Flushed();
             _glyphs.Flushed();
+            FinishLayers();
+        }
+
+        // Draws the runs that go into a layer, or the ones that go into none, to whatever is bound.
+        private void DrawRuns(Layer? layer, int firstRun, int endRun) {
+            BlendState blendState = layer == null ? _blendState : BlendState.AlphaBlend;
+            SamplerState samplerState = _samplerState;
+            _graphicsDevice.BlendState = blendState;
+            _graphicsDevice.SamplerStates[0] = samplerState;
+            // Layers have no depth buffer.
+            _graphicsDevice.DepthStencilState = layer == null ? _depthStencilState : DepthStencilState.None;
+            _graphicsDevice.RasterizerState = _rasterizerState;
+
+            bool pixels = false;
+            _targetTransform = TargetTransform(layer, pixels);
+            _targetHalfViewport = layer == null ? _halfViewport : new Vector2(layer.Region.Width * 0.5f, layer.Region.Height * 0.5f);
+            _parameterVersion++;
+
+            int clipSet = -1;
+            for (int r = firstRun; r < endRun; r++) {
+                ref DrawRun run = ref _runs[r];
+                if (run.Layer != layer) continue;
+                int end = r + 1 < _runCount ? _runs[r + 1].FirstIndex : _indexCount;
+                if (end == run.FirstIndex) continue;
+                Texture2D? texture = run.Texture;
+                BlendState blend = layer == null ? _blendState : BlendState.AlphaBlend;
+                SamplerState sampler = _samplerState;
+                if (run.Composite is { } inner) {
+                    texture = inner.Targets[^1];
+                    blend = inner.Blend;
+                    // Pixel for pixel, unless the blur left it smaller.
+                    sampler = inner.Scale == 1 ? SamplerState.PointClamp : SamplerState.LinearClamp;
+                }
+                if (blend != blendState) _graphicsDevice.BlendState = blendState = blend;
+                if (sampler != samplerState) _graphicsDevice.SamplerStates[0] = samplerState = sampler;
+                if ((run.Composite != null && _isPerspective) != pixels) {
+                    pixels = !pixels;
+                    _targetTransform = TargetTransform(layer, pixels);
+                    _parameterVersion++;
+                }
+                if (run.ClipSet != clipSet) {
+                    clipSet = run.ClipSet;
+                    _clipSets.CopyTo(clipSet, _clipFrames, 0, 4);
+                    _clipSets.CopyTo(clipSet + 4, _clipSizes, 0, 4);
+                    _clipCount = run.ClipCount;
+                    _parameterVersion++;
+                }
+                DrawSplit(texture, run.FirstIndex, end - run.FirstIndex, run.ClipCount > 0 ? (int)ShapeFeatures.Clips : 0);
+            }
         }
 
         // Draws a run with the cheapest techniques that have already compiled. A stretch of quads
@@ -4515,8 +4560,8 @@ namespace Apos.Shapes {
         // reads the glyph tables' sizes under the glyph shape, so a batch that never drew one
         // leaves those parameters alone.
         private void SetParameters(ShaderEffect effect) {
-            effect.ViewProjection.SetValue(_worldToClip); // Begin already multiplied these.
-            effect.HalfViewport?.SetValue(_halfViewport);
+            effect.ViewProjection.SetValue(_targetTransform);
+            effect.HalfViewport?.SetValue(_targetHalfViewport);
             effect.DitherScale?.SetValue(DitherStrength / 255f);
             effect.DitherMode?.SetValue(DitherNoiseSource == DitherNoise.BlueNoise ? 1f : 0f);
             effect.RampTexel?.SetValue(new Vector2(1f / (Ramp.Width * 2), _rampAtlas != null ? 1f / _rampAtlas.Height : 0f));
@@ -5816,6 +5861,9 @@ namespace Apos.Shapes {
         private Matrix _worldToClip = Matrix.Identity;
         private Vector2 _halfViewport = Vector2.One;
         private bool _isPerspective = false;
+        // The same two for the target that's drawing, which a layer's covers only part of.
+        private Matrix _targetTransform = Matrix.Identity;
+        private Vector2 _targetHalfViewport = Vector2.One;
 
         private bool _beginCalled = false;
         private bool _disposed = false;

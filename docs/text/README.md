@@ -156,7 +156,7 @@ The border grows outward from the letters, so they keep their shape. A border in
 
 The border goes behind the whole string and takes a `Gradient` too. It doesn't change what `MeasureString` returns. `join` picks how it goes around corners: `PathJoin.Round`, `PathJoin.Miter` or `PathJoin.Bevel`.
 
-A border costs ~50 quads per letter, while the letter itself costs one. That's nothing for titles and labels, but it adds up over pages of text. A see-through border also comes out darker where its pieces overlap, so it looks best opaque. To compile its shader ahead of time, warm up `ShapeFeatures.Text | ShapeFeatures.EllipsesAndPaths`.
+A border costs ~50 quads per letter, while the letter itself costs one. That's nothing for titles and labels, but it adds up over pages of text. A see-through border comes out darker where its pieces overlap. To avoid that, draw the text opaque in a [layer](../layers/README.md) with an opacity. A blurred layer also gives you soft shadows and glows. To compile its shader ahead of time, warm up `ShapeFeatures.Text | ShapeFeatures.EllipsesAndPaths`.
 
 ## Limits
 

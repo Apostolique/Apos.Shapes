@@ -3,7 +3,8 @@ using Apos.Shapes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
-// Draws SVGs that used to draw nothing or streak, one pixel per document unit, and checks pixels.
+// Draws SVGs that used to draw nothing or streak, one pixel per document unit, and layers, and
+// checks pixels.
 using var game = new SmokeGame();
 game.Run();
 Environment.Exit(game.Failures == 0 ? 0 : 1);
@@ -37,6 +38,11 @@ internal sealed class SmokeGame : Game {
 
         SquashedDrawingStaysInsideItsBox(horizontal: true);
         SquashedDrawingStaysInsideItsBox(horizontal: false);
+
+        LayerFadesAsOne();
+        LayerBlurSpreads();
+        LayersKeepTheTarget(RenderTargetUsage.PreserveContents);
+        LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -156,6 +162,68 @@ internal sealed class SmokeGame : Game {
               $"dense shape at {h} px: top bar is solid along its length");
         Check(AllRed(px, w, 2, bottom, w - 2, h - 1, margin: 0),
               $"dense shape at {h} px: bottom bar is solid along its length");
+    }
+
+    // Two circles that overlap in a half opaque layer. The overlap must not come out darker.
+    private void LayerFadesAsOne() {
+        Color[] px = Draw(RenderTargetUsage.PreserveContents, batch => {
+            batch.PushLayer(0.5f);
+            batch.FillCircle(new Vector2(40, 50), 30, Color.Red);
+            batch.FillCircle(new Vector2(60, 50), 30, Color.Red);
+            batch.PopLayer();
+        });
+        Color alone = Get(px, Height, 20, 50);
+        Color overlap = Get(px, Height, 50, 50);
+        Check(Math.Abs(alone.R - 128) <= 2 && alone == overlap, $"layer fades as one ({alone} alone, {overlap} where two overlap)");
+    }
+
+    // The edge of a blurred square sits at half, and it's as soft on every side.
+    private void LayerBlurSpreads() {
+        foreach (float blur in new[] { 3f, 6f, 9f }) {
+            Color[] px = Draw(RenderTargetUsage.PreserveContents, batch => {
+                // Without this the square's own fade makes it a little larger than asked.
+                batch.AAStyle = AAStyle.Centered;
+                batch.PushLayer(blur: blur);
+                batch.FillRectangle(new Vector2(25, 25), new Vector2(50, 50), Color.Red, aaSize: 1f);
+                batch.PopLayer();
+            });
+            int left = Get(px, Height, 24, 50).R + Get(px, Height, 25, 50).R;
+            int right = Get(px, Height, 74, 50).R + Get(px, Height, 75, 50).R;
+            int top = Get(px, Height, 50, 24).R + Get(px, Height, 50, 25).R;
+            int bottom = Get(px, Height, 50, 74).R + Get(px, Height, 50, 75).R;
+            int most = Math.Max(Math.Max(left, right), Math.Max(top, bottom));
+            int least = Math.Min(Math.Min(left, right), Math.Min(top, bottom));
+            Check(least >= 247 && most <= 263 && most - least <= 8, $"layer blurred by {blur} is even on every side (edges sum to {left}, {right}, {top}, {bottom})");
+        }
+    }
+
+    // Layers draw somewhere else first, and going back must not lose what was already drawn.
+    private void LayersKeepTheTarget(RenderTargetUsage usage) {
+        Color[] px = Draw(usage, batch => {
+            batch.PushLayer(0.5f, 2f);
+            batch.FillCircle(new Vector2(70, 50), 15, Color.White);
+            batch.PopLayer();
+        }, batch => batch.FillRectangle(new Vector2(10, 10), new Vector2(20, 20), Color.Red));
+        Check(IsRed(Get(px, Height, 20, 20)) && IsBlack(Get(px, Height, 5, 95)) && Get(px, Height, 70, 50).G > 100, $"layers keep what's in a {usage} target");
+    }
+
+    private Color[] Draw(RenderTargetUsage usage, Action<ShapeBatch> draw, Action<ShapeBatch>? before = null) {
+        using var target = new RenderTarget2D(GraphicsDevice, Height, Height, false, SurfaceFormat.Color, DepthFormat.None, 0, usage);
+        using var batch = new ShapeBatch(GraphicsDevice);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(Color.Black);
+        if (before != null) {
+            batch.Begin();
+            before(batch);
+            batch.End();
+        }
+        batch.Begin();
+        draw(batch);
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        var pixels = new Color[Height * Height];
+        target.GetData(pixels);
+        return pixels;
     }
 
     private Color[] Render(string markup, int width, int height = Height) {

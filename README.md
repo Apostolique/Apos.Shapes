@@ -39,6 +39,7 @@ Special thanks to [Inigo Quilez](https://iquilezles.org/) for doing a lot of the
 * [Gradients](https://apostolique.github.io/Apos.Shapes/gradients/)
 * [Blur](https://apostolique.github.io/Apos.Shapes/blur/)
 * [Clipping](https://apostolique.github.io/Apos.Shapes/clipping/)
+* [Layers](https://apostolique.github.io/Apos.Shapes/layers/)
 * [Text](https://apostolique.github.io/Apos.Shapes/text/)
 * [SVG](https://apostolique.github.io/Apos.Shapes/svg/)
 * [Shape paths](https://apostolique.github.io/Apos.Shapes/shape-paths/)

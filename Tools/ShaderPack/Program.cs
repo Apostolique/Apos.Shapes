@@ -24,9 +24,11 @@ using System.Threading.Tasks;
 // gzip; see Lz below. That unpacks slower, so the versions that share the costlier features go in
 // chunks of their own, and a game only unpacks the ones it draws from.
 //
-// Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]
-const string usage = "Usage: ShaderPack build <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]";
-if (args.Length < 7 || args[0] != "build" || args[3] is not ("gl" or "bytecode") || args[4] is not ("brotli" or "lz")) {
+// The layers' shader has a single version, which "layers" packs the same way under the name 0.
+//
+// Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]
+const string usage = "Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]";
+if (args.Length < 7 || args[0] is not ("build" or "layers") || args[3] is not ("gl" or "bytecode") || args[4] is not ("brotli" or "lz")) {
     Console.Error.WriteLine(usage);
     return 1;
 }
@@ -40,7 +42,8 @@ string[] options = args[7..];
 
 string work = output + ".parts";
 Directory.CreateDirectory(work);
-int[] versions = (gl ? Variants.Gl() : Variants.Bytecode()).ToArray();
+bool layers = args[0] == "layers";
+int[] versions = layers ? [Variants.Name(0)] : (gl ? Variants.Gl() : Variants.Bytecode()).ToArray();
 var compiled = new byte[versions.Length][];
 string? failure = null;
 Parallel.For(0, versions.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i => {
@@ -48,7 +51,7 @@ Parallel.For(0, versions.Length, new ParallelOptions { MaxDegreeOfParallelism = 
     int name = Variants.Name(features);
     string source = Path.Combine(work, $"shapes{name}.fx");
     string compiledPath = Path.Combine(work, $"shapes{name}.bin");
-    File.WriteAllText(source, Variants.Wrapper(Path.GetFileName(shader), features, vsModel, psModel));
+    File.WriteAllText(source, layers ? Variants.LayersWrapper(Path.GetFileName(shader), vsModel, psModel) : Variants.Wrapper(Path.GetFileName(shader), features, vsModel, psModel));
     var start = new ProcessStartInfo("dotnet") {
         WorkingDirectory = Path.GetDirectoryName(shader)!,
         RedirectStandardOutput = true,
@@ -152,6 +155,11 @@ static class Variants {
     public static int Name(int features) => features ^ Inverted;
 
     public static int ChunkKey(int features) => features & (Text | Shapes | Clips);
+
+    public static string LayersWrapper(string shader, string vsModel, string psModel) {
+        return $"#define ONE_TECHNIQUE\n#include \"{shader}\"\n" +
+            $"technique Layers {{ pass {{ VertexShader = compile {vsModel} LayerVertexShader(); PixelShader = compile {psModel} LayerPixelShader(); }} }}\n";
+    }
 
     public static string Wrapper(string shader, int features, string vsModel, string psModel) {
         string Flag(int bit) => (features & bit) != 0 ? "true" : "false";

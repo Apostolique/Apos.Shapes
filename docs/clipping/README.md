@@ -74,4 +74,4 @@ Up to four clips that cut across each other apply at once. A clip that sits whol
 
 ## Follow up
 
-[Text](../text/README.md), a guide that shows how to draw text with the `ShapeBatch`.
+[Layers](../layers/README.md), a guide that shows how to fade, blur and blend a group of shapes as one.

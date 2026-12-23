@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `DrawString` takes a border color and thickness.
 - The rectangle and chamfer calls take a `RectangleF` in place of a corner and a size.
+- `PushLayer` and `PopLayer` draw a group of shapes as one image, with an opacity, a blur and a blend state.
 - `ShapeBatch` has a constructor that takes the `ShapeFeatures` to warm up.
 
 ### Changed
