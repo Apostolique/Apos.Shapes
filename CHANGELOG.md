@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Changed
+
+- Using a `ShapeFont` after disposing it throws an `ObjectDisposedException`.
+
+### Fixed
+
+- Loading a cut off or damaged font no longer crashes the game.
+- A `ShapeFont` that's never disposed no longer leaks its file.
 
 ## [0.11.1] - 2026-12-08
 

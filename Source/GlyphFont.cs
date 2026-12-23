@@ -15,7 +15,7 @@ namespace Apos.Shapes {
     // permanent: any code point the file has an outline for works without being named up
     // front, and a glyph is only ever read out of the file once.
     //
-    // Lookups off the draw path never throw. A code point with no glyph, a glyph with no
+    // Lookups only throw once the font is disposed. A code point with no glyph, a glyph with no
     // outline and an outline this baker cannot express all come back as a baked glyph with no
     // bands, which carries its advance so a line of text still measures right.
     internal sealed class GlyphFont : IDisposable {
@@ -25,15 +25,18 @@ namespace Apos.Shapes {
                 throw new ArgumentException("A font needs its file bytes.", nameof(ttf));
             }
             MaxCurves = Math.Clamp(maxCurves, 1, 64);
-            // stb keeps the pointer it is handed rather than copying, so the bytes stay pinned
-            // for as long as this font does. A fixed block would only hold them still for the
-            // length of the constructor.
-            _pin = GCHandle.Alloc(ttf, GCHandleType.Pinned);
+            if (!FontFile.IsReadable(ttf)) {
+                throw new ArgumentException("The bytes could not be read as a TrueType font.", nameof(ttf));
+            }
+            // stb keeps the pointer it is handed and never checks a bound, so it reads a copy that
+            // can't move, with zeros after it for a damaged glyph to run into. An array allocated
+            // pinned needs no handle, so a font nobody disposes is still collected.
+            _data = GC.AllocateArray<byte>(ttf.Length + FontFile.Slack, pinned: true);
+            ttf.CopyTo(_data, 0);
             _info = new StbTrueType.stbtt_fontinfo();
             unsafe {
-                if (StbTrueType.stbtt_InitFont(_info, (byte*)_pin.AddrOfPinnedObject(), 0) == 0) {
+                if (StbTrueType.stbtt_InitFont(_info, (byte*)Marshal.UnsafeAddrOfPinnedArrayElement(_data, 0), 0) == 0) {
                     _info.Dispose();
-                    _pin.Free();
                     throw new ArgumentException("The bytes could not be read as a TrueType font.", nameof(ttf));
                 }
                 int ascent, descent, lineGap;
@@ -46,27 +49,11 @@ namespace Apos.Shapes {
                 float scale = StbTrueType.stbtt_ScaleForMappingEmToPixels(_info, 1f);
                 UnitsPerEm = scale > 0f ? (int)MathF.Round(1f / scale) : 1000;
             }
-            Quadratic = HasGlyfTable(ttf);
+            Quadratic = FontFile.Table(ttf, "glyf"u8) >= 0;
         }
 
-        // Whether the file describes its glyphs with the quadratic curves this baker takes. A
-        // font with no glyf table keeps its outlines in a CFF table instead, which is what most
-        // .otf files do and what every one of those glyphs bakes blank from.
-        private static bool HasGlyfTable(byte[] ttf) {
-            if (ttf.Length < 12) return false;
-            int tables = (ttf[4] << 8) | ttf[5];
-            if (12L + tables * 16L > ttf.Length) return false;
-            for (int i = 0; i < tables; i++) {
-                int at = 12 + i * 16;
-                if (ttf[at] == (byte)'g' && ttf[at + 1] == (byte)'l'
-                 && ttf[at + 2] == (byte)'y' && ttf[at + 3] == (byte)'f') {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private readonly GCHandle _pin;
+        // What _info points into, so it has to live as long as this does.
+        private byte[]? _data;
         private readonly StbTrueType.stbtt_fontinfo _info;
         private readonly Dictionary<int, int> _indices = new();
         private readonly Dictionary<int, BakedGlyph> _glyphs = new();
@@ -97,11 +84,10 @@ namespace Apos.Shapes {
         // paying for the index lookup and the glyph lookup apart.
         internal BakedGlyph Lookup(int codePoint) {
             lock (_gate) {
+                ObjectDisposedException.ThrowIf(_disposed, typeof(ShapeFont));
                 if (_byCodePoint.TryGetValue(codePoint, out BakedGlyph? baked)) return baked;
                 if (!_indices.TryGetValue(codePoint, out int index)) {
-                    unsafe {
-                        index = StbTrueType.stbtt_FindGlyphIndex(_info, codePoint);
-                    }
+                    index = Find(codePoint);
                     _indices[codePoint] = index;
                 }
                 if (!_glyphs.TryGetValue(index, out baked)) {
@@ -116,18 +102,25 @@ namespace Apos.Shapes {
         // The font's glyph index for a code point, or 0 for the missing glyph.
         internal int Index(int codePoint) {
             lock (_gate) {
+                ObjectDisposedException.ThrowIf(_disposed, typeof(ShapeFont));
                 if (_indices.TryGetValue(codePoint, out int index)) return index;
-                unsafe {
-                    index = StbTrueType.stbtt_FindGlyphIndex(_info, codePoint);
-                }
+                index = Find(codePoint);
                 _indices[codePoint] = index;
                 return index;
             }
         }
 
+        // A damaged character map can name a glyph the font doesn't have, which stb would go
+        // looking for past the end of the file.
+        private unsafe int Find(int codePoint) {
+            int index = StbTrueType.stbtt_FindGlyphIndex(_info, codePoint);
+            return (uint)index < (uint)_info.numGlyphs ? index : 0;
+        }
+
         // The baked glyph for a font glyph index, baking it on first use.
         internal BakedGlyph Glyph(int glyph) {
             lock (_gate) {
+                ObjectDisposedException.ThrowIf(_disposed, typeof(ShapeFont));
                 if (_glyphs.TryGetValue(glyph, out BakedGlyph? baked)) return baked;
                 baked = Bake(glyph);
                 _glyphs[glyph] = baked;
@@ -140,6 +133,7 @@ namespace Apos.Shapes {
         internal int Kerning(int left, int right) {
             long key = ((long)left << 32) | (uint)right;
             lock (_gate) {
+                ObjectDisposedException.ThrowIf(_disposed, typeof(ShapeFont));
                 if (_kerning.TryGetValue(key, out int amount)) return amount;
                 unsafe {
                     amount = StbTrueType.stbtt_GetGlyphKernAdvance(_info, left, right);
@@ -235,10 +229,12 @@ namespace Apos.Shapes {
         }
 
         public void Dispose() {
-            if (_disposed) return;
-            _disposed = true;
-            _info.Dispose();
-            _pin.Free();
+            lock (_gate) {
+                if (_disposed) return;
+                _disposed = true;
+                _info.Dispose();
+                _data = null;
+            }
         }
     }
 }

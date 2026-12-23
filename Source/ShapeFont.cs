@@ -163,7 +163,10 @@ namespace Apos.Shapes {
             return MeasureString(text.AsSpan(), size);
         }
 
-        /// <summary>Releases the font file this holds. Text drawn before this still draws.</summary>
+        /// <summary>
+        /// Releases the font file this holds. Text drawn before this still draws, while measuring
+        /// or drawing with the font after it throws an <see cref="ObjectDisposedException"/>.
+        /// </summary>
         public void Dispose() {
             _font.Dispose();
         }
