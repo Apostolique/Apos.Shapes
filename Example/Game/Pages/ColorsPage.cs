@@ -88,7 +88,7 @@ namespace GameProject {
             Color band = Color.Lerp(Color.Lerp(TWColor.Sky400, TWColor.Indigo900, dusk), TWColor.Fuchsia600, glow * 0.8f);
             Color horizon = Color.Lerp(Color.Lerp(TWColor.Sky200, TWColor.Indigo800, dusk), TWColor.Orange400, glow);
             var colors = new ColorRamp((0f, top), (0.6f, band), (1f, horizon));
-            Sb.FillRectangle(new Vector2(sky.X, sky.Y), new Vector2(sky.Width, sky.Height), new Gradient(new Vector2(0, sky.Top), new Vector2(0, sky.Bottom - 40), colors), 10f);
+            Sb.FillRectangle(sky, new Gradient(new Vector2(0, sky.Top), new Vector2(0, sky.Bottom - 40), colors), 10f);
             Sb.PushClip(sky, 10f);
             Vector2 sun = new(c.X + 30, sky.Top + 40 + 130 * dusk);
             Sb.FillCircleBlurred(sun, 26, WithAlpha(Color.Lerp(TWColor.Yellow200, TWColor.Orange400, dusk), 0.6f), 16f);
@@ -110,7 +110,7 @@ namespace GameProject {
             RectangleF night = Panel(c);
             Sb.PushClip(night, 10f);
             Sb.ColorSpace = ColorSpace.Rgb;
-            Sb.FillRectangle(new Vector2(night.X, night.Y), new Vector2(night.Width, night.Height), new Gradient(new Vector2(0, night.Top), new Color(18, 20, 38), new Vector2(0, night.Bottom), new Color(2, 3, 8)));
+            Sb.FillRectangle(night, new Gradient(new Vector2(0, night.Top), new Color(18, 20, 38), new Vector2(0, night.Bottom), new Color(2, 3, 8)));
             Vector2 moon = c + new Vector2(-50 + 30 * MathF.Sin(t * 0.3f), -30);
             Sb.FillCircle(moon, 160, new Gradient(moon, new Color(48, 52, 76), moon + new Vector2(160, 0), new Color(48, 52, 76, 0), Gradient.Shape.Radial));
             Sb.FillCircle(moon, 14, TWColor.Slate200);

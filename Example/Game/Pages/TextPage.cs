@@ -109,8 +109,8 @@ namespace GameProject {
             var rect = new RectangleF(center.X - width * 0.5f, center.Y - height * 0.5f, width, height);
             bool hover = rect.Contains(mouse);
 
-            if (hover) Sb.FillRectangleBlurred(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), WithAlpha(TWColor.Sky400, 0.6f), 12f, 12f);
-            Sb.DrawRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), hover ? TWColor.Sky500 : TWColor.Gray800, TWColor.Sky400, 2f, 12f);
+            if (hover) Sb.FillRectangleBlurred(rect, WithAlpha(TWColor.Sky400, 0.6f), 12f, 12f);
+            Sb.DrawRectangle(rect, hover ? TWColor.Sky500 : TWColor.Gray800, TWColor.Sky400, 2f, 12f);
             Label(center, from, size, WithAlpha(TWColor.Gray100, 1f - s * 2f));
             Label(center, to, size, WithAlpha(TWColor.Gray100, s * 2f - 1f));
         }

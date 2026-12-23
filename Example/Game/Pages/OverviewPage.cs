@@ -72,11 +72,11 @@ namespace GameProject {
             DrawShip(t);
             DrawHud(t);
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(_scene.X, _scene.Y), new Vector2(_scene.Width, _scene.Height), TWColor.Gray800, 1f, 18f);
+            Sb.BorderRectangle(_scene, TWColor.Gray800, 1f, 18f);
         }
 
         private void DrawSpace(float t) {
-            Sb.FillRectangle(new Vector2(_scene.X, _scene.Y), new Vector2(_scene.Width, _scene.Height),
+            Sb.FillRectangle(_scene,
                 new Gradient(new Vector2(0, _scene.Top), TWColor.Indigo950, new Vector2(0, _scene.Bottom), TWColor.Gray950));
             Sb.FillEllipseBlurred(new Vector2(-300 + 40 * MathF.Sin(t * 0.1f), -80), 330, 150, WithAlpha(TWColor.Fuchsia700, 0.22f), 120f, 0.3f);
             Sb.FillEllipseBlurred(new Vector2(-50, 160 + 30 * MathF.Sin(t * 0.13f)), 380, 120, WithAlpha(TWColor.Sky700, 0.18f), 110f, -0.2f);

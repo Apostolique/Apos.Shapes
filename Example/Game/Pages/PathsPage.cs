@@ -106,7 +106,7 @@ namespace GameProject {
             }
             Sb.FillPath(wobble, 6, TWColor.Violet300, join: PathJoin.Miter);
             RectangleF box = Measure.Path(wobble, 6, PathJoin.Miter);
-            Sb.BorderRectangle(new Vector2(box.X, box.Y), new Vector2(box.Width, box.Height), TWColor.Gray500, 1f, dash: DashStyle.FromCount(28, 0.6f));
+            Sb.BorderRectangle(box, TWColor.Gray500, 1f, dash: DashStyle.FromCount(28, 0.6f));
             EndCard();
         }
 

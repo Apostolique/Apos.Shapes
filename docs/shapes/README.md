@@ -163,6 +163,12 @@ _sb.FillRectangle(new Vector2(100, 100), new Vector2(200, 100), Color.White);
 
 ![A rectangle](rectangle.png)
 
+If you already have a `Rectangle` or a `RectangleF`, you can pass that instead of the corner and size. Every rectangle and chamfer call takes one:
+
+```csharp
+_sb.FillRectangle(new Rectangle(100, 100, 200, 100), Color.White);
+```
+
 The corners can be rounded. Pass a single number to round every corner by the same amount:
 
 ```csharp

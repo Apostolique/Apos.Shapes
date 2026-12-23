@@ -407,7 +407,7 @@ namespace Apos.Shapes {
         /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
         /// <param name="aaSize">Size of the anti-aliasing edge in pixels. Lower is sharper.</param>
         /// <param name="dash">Cuts the border into dashes around the perimeter. The fill is untouched.</param>
-        public void DrawRectangle(Vector2 xy, Vector2 size, Gradient fill, Gradient border, float thickness, CornerRadii cornerRadii, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+        public void DrawRectangle(Vector2 xy, Vector2 size, Gradient fill, Gradient border, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
             PrepareQuad(fill, border);
 
             float maxR = MathF.Min(size.X, size.Y) / 2f;
@@ -501,6 +501,21 @@ namespace Apos.Shapes {
             _vertexCount += 4;
             _indexCount += 6;
         }
+        /// <summary>Draws a rectangle with both a fill and a border.</summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="fill">Color or gradient inside the border.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge.</param>
+        /// <param name="cornerRadii">
+        /// Corner radius per corner, clamped to half the smaller side. A single float converts, so
+        /// one number rounds all four.
+        /// </param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels. Lower is sharper.</param>
+        /// <param name="dash">Cuts the border into dashes around the perimeter. The fill is untouched.</param>
+        public void DrawRectangle(RectangleF rect, Gradient fill, Gradient border, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+            DrawRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), fill, border, thickness, cornerRadii, rotation, aaSize, dash);
+        }
         /// <summary>Fills a rectangle, with no border.</summary>
         /// <param name="xy">Top left corner of the rectangle.</param>
         /// <param name="size">Width and height in world units.</param>
@@ -511,6 +526,15 @@ namespace Apos.Shapes {
         public void FillRectangle(Vector2 xy, Vector2 size, Gradient g, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f) {
             DrawRectangle(xy, size, g, g, 0f, cornerRadii, rotation, aaSize);
         }
+        /// <summary>Fills a rectangle, with no border.</summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="g">Color or gradient to fill with.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        public void FillRectangle(RectangleF rect, Gradient g, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f) {
+            FillRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), g, cornerRadii, rotation, aaSize);
+        }
         /// <summary>Outlines a rectangle, with nothing inside it.</summary>
         /// <param name="xy">Top left corner of the rectangle.</param>
         /// <param name="size">Width and height in world units.</param>
@@ -520,8 +544,19 @@ namespace Apos.Shapes {
         /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
         /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
         /// <param name="dash">Cuts the outline into dashes around the perimeter.</param>
-        public void BorderRectangle(Vector2 xy, Vector2 size, Gradient g, float thickness, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+        public void BorderRectangle(Vector2 xy, Vector2 size, Gradient g, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
             DrawRectangle(xy, size, Color.Transparent, g, thickness, cornerRadii, rotation, aaSize, dash);
+        }
+        /// <summary>Outlines a rectangle, with nothing inside it.</summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="g">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="dash">Cuts the outline into dashes around the perimeter.</param>
+        public void BorderRectangle(RectangleF rect, Gradient g, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+            BorderRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), g, thickness, cornerRadii, rotation, aaSize, dash);
         }
 
         /// <summary>
@@ -538,7 +573,7 @@ namespace Apos.Shapes {
         /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
         /// <param name="source">The part of the texture to read, in pixels. Null reads all of it.</param>
         /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
-        public void DrawRectangle(Vector2 xy, Vector2 size, Texture2D texture, Gradient border, float thickness, CornerRadii cornerRadii, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
+        public void DrawRectangle(Vector2 xy, Vector2 size, Texture2D texture, Gradient border, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
             Color m = mask ?? Color.White;
             Gradient fill = new(Vector2.Zero, m, Vector2.Zero, m, Gradient.TextureFill);
             // Ramps pin before the texture is seated, so the pin inside DrawRectangle can't flush it away.
@@ -547,6 +582,22 @@ namespace Apos.Shapes {
             int first = _vertexCount;
             DrawRectangle(xy, size, fill, border, thickness, cornerRadii, rotation, aaSize);
             MapTexture(first, texture, size, source, thickness <= 0f);
+        }
+        /// <summary>
+        /// Draws a rectangle filled with a texture, with a border. The texture stretches over the
+        /// rectangle and turns with it.
+        /// </summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="texture">The texture to fill with. A different texture than the last draw costs a draw call.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge, over the texture.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="source">The part of the texture to read, in pixels. Null reads all of it.</param>
+        /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
+        public void DrawRectangle(RectangleF rect, Texture2D texture, Gradient border, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
+            DrawRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), texture, border, thickness, cornerRadii, rotation, aaSize, source, mask);
         }
         /// <summary>
         /// Fills a rectangle with a texture, with no border. The texture stretches over the
@@ -562,6 +613,20 @@ namespace Apos.Shapes {
         /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
         public void FillRectangle(Vector2 xy, Vector2 size, Texture2D texture, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
             DrawRectangle(xy, size, texture, Color.Transparent, 0f, cornerRadii, rotation, aaSize, source, mask);
+        }
+        /// <summary>
+        /// Fills a rectangle with a texture, with no border. The texture stretches over the
+        /// rectangle and turns with it.
+        /// </summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="texture">The texture to fill with. A different texture than the last draw costs a draw call.</param>
+        /// <param name="cornerRadii">Corner radius per corner, clamped to half the smaller side. A single float rounds all four.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="source">The part of the texture to read, in pixels. Null reads all of it.</param>
+        /// <param name="mask">Color multiplied into the texture in raw RGBA. Null leaves it alone.</param>
+        public void FillRectangle(RectangleF rect, Texture2D texture, CornerRadii cornerRadii = default, float rotation = 0f, float aaSize = 1.5f, RectangleF? source = null, Color? mask = null) {
+            FillRectangle(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), texture, cornerRadii, rotation, aaSize, source, mask);
         }
 
         // Points the texture fill of the quads from first on at the source, through each vertex's
@@ -2543,7 +2608,24 @@ namespace Apos.Shapes {
             _vertexCount += 4;
             _indexCount += 6;
         }
-        /// <summary>Fills a chamfered rectangle, with no border. See <see cref="DrawChamfer"/>.</summary>
+        /// <summary>
+        /// Draws a rectangle whose corners are cut straight across instead of rounded. Each
+        /// chamfer is how far the cut reaches back along both of its edges, so a chamfer of 0
+        /// leaves a square corner and the largest one turns a square into a diamond. They are
+        /// clamped to half the rectangle's smaller side, the same bound corner radii get.
+        /// </summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="chamfers">How far each corner is cut back. A single float converts, so one number cuts all four.</param>
+        /// <param name="fill">Color or gradient inside the border.</param>
+        /// <param name="border">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels. Lower is sharper.</param>
+        /// <param name="dash">Cuts the border into dashes around the perimeter. The fill is untouched.</param>
+        public void DrawChamfer(RectangleF rect, CornerChamfers chamfers, Gradient fill, Gradient border, float thickness = 1f, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+            DrawChamfer(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), chamfers, fill, border, thickness, rotation, aaSize, dash);
+        }
+        /// <summary>Fills a chamfered rectangle, with no border. See <see cref="DrawChamfer(Vector2, Vector2, CornerChamfers, Gradient, Gradient, float, float, float, DashStyle)"/>.</summary>
         /// <param name="xy">Top left corner of the rectangle.</param>
         /// <param name="size">Width and height in world units.</param>
         /// <param name="chamfers">How far each corner is cut back. A single float cuts all four.</param>
@@ -2553,7 +2635,16 @@ namespace Apos.Shapes {
         public void FillChamfer(Vector2 xy, Vector2 size, CornerChamfers chamfers, Gradient g, float rotation = 0f, float aaSize = 1.5f) {
             DrawChamfer(xy, size, chamfers, g, g, 0f, rotation, aaSize);
         }
-        /// <summary>Outlines a chamfered rectangle, with nothing inside it. See <see cref="DrawChamfer"/>.</summary>
+        /// <summary>Fills a chamfered rectangle, with no border. See <see cref="DrawChamfer(Vector2, Vector2, CornerChamfers, Gradient, Gradient, float, float, float, DashStyle)"/>.</summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="chamfers">How far each corner is cut back. A single float cuts all four.</param>
+        /// <param name="g">Color or gradient to fill with.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        public void FillChamfer(RectangleF rect, CornerChamfers chamfers, Gradient g, float rotation = 0f, float aaSize = 1.5f) {
+            FillChamfer(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), chamfers, g, rotation, aaSize);
+        }
+        /// <summary>Outlines a chamfered rectangle, with nothing inside it. See <see cref="DrawChamfer(Vector2, Vector2, CornerChamfers, Gradient, Gradient, float, float, float, DashStyle)"/>.</summary>
         /// <param name="xy">Top left corner of the rectangle.</param>
         /// <param name="size">Width and height in world units.</param>
         /// <param name="chamfers">How far each corner is cut back. A single float cuts all four.</param>
@@ -2564,6 +2655,17 @@ namespace Apos.Shapes {
         /// <param name="dash">Cuts the outline into dashes around the perimeter.</param>
         public void BorderChamfer(Vector2 xy, Vector2 size, CornerChamfers chamfers, Gradient g, float thickness = 1f, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
             DrawChamfer(xy, size, chamfers, Color.Transparent, g, thickness, rotation, aaSize, dash);
+        }
+        /// <summary>Outlines a chamfered rectangle, with nothing inside it. See <see cref="DrawChamfer(Vector2, Vector2, CornerChamfers, Gradient, Gradient, float, float, float, DashStyle)"/>.</summary>
+        /// <param name="rect">Where the rectangle sits and how large it is, in world units. A <see cref="Rectangle"/> converts.</param>
+        /// <param name="chamfers">How far each corner is cut back. A single float cuts all four.</param>
+        /// <param name="g">Color or gradient of the border.</param>
+        /// <param name="thickness">Size of the border in world units. It grows inward from the edge.</param>
+        /// <param name="rotation">Angle in radians, around the rectangle's center.</param>
+        /// <param name="aaSize">Size of the anti-aliasing edge in pixels.</param>
+        /// <param name="dash">Cuts the outline into dashes around the perimeter.</param>
+        public void BorderChamfer(RectangleF rect, CornerChamfers chamfers, Gradient g, float thickness = 1f, float rotation = 0f, float aaSize = 1.5f, DashStyle dash = default) {
+            BorderChamfer(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), chamfers, g, thickness, rotation, aaSize, dash);
         }
 
         // The blurred shapes are their own family rather than a parameter on the ones above,
@@ -2691,12 +2793,20 @@ namespace Apos.Shapes {
         public void FillRectangleBlurred(Vector2 xy, Vector2 size, Color color, float blur, CornerRadii cornerRadii = default, float rotation = 0f) {
             DrawRectangleBlurred(xy, size, color, blur, 0f, cornerRadii, rotation);
         }
+        /// <inheritdoc cref="FillRectangleBlurred(Vector2, Vector2, Color, float, CornerRadii, float)"/>
+        public void FillRectangleBlurred(RectangleF rect, Color color, float blur, CornerRadii cornerRadii = default, float rotation = 0f) {
+            FillRectangleBlurred(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), color, blur, cornerRadii, rotation);
+        }
         /// <summary>
         /// Draws a blurred rectangular outline of the given thickness with nothing inside it. See
         /// <see cref="BorderCircleBlurred"/>.
         /// </summary>
         public void BorderRectangleBlurred(Vector2 xy, Vector2 size, Color color, float blur, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f) {
             DrawRectangleBlurred(xy, size, color, blur, MathF.Max(thickness, 0f), cornerRadii, rotation);
+        }
+        /// <inheritdoc cref="BorderRectangleBlurred(Vector2, Vector2, Color, float, float, CornerRadii, float)"/>
+        public void BorderRectangleBlurred(RectangleF rect, Color color, float blur, float thickness = 1f, CornerRadii cornerRadii = default, float rotation = 0f) {
+            BorderRectangleBlurred(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), color, blur, thickness, cornerRadii, rotation);
         }
         private void DrawRectangleBlurred(Vector2 xy, Vector2 size, Color color, float blur, float thickness, CornerRadii cornerRadii, float rotation) {
             UpdatePixelSize(xy + size / 2f, (size / 2f).Length());
@@ -2743,12 +2853,20 @@ namespace Apos.Shapes {
         public void FillChamferBlurred(Vector2 xy, Vector2 size, CornerChamfers chamfers, Color color, float blur, float rotation = 0f) {
             DrawChamferBlurred(xy, size, chamfers, color, blur, 0f, rotation);
         }
+        /// <inheritdoc cref="FillChamferBlurred(Vector2, Vector2, CornerChamfers, Color, float, float)"/>
+        public void FillChamferBlurred(RectangleF rect, CornerChamfers chamfers, Color color, float blur, float rotation = 0f) {
+            FillChamferBlurred(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), chamfers, color, blur, rotation);
+        }
         /// <summary>
         /// Draws a blurred chamfered outline of the given thickness with nothing inside it. See
         /// <see cref="BorderCircleBlurred"/>.
         /// </summary>
         public void BorderChamferBlurred(Vector2 xy, Vector2 size, CornerChamfers chamfers, Color color, float blur, float thickness = 1f, float rotation = 0f) {
             DrawChamferBlurred(xy, size, chamfers, color, blur, MathF.Max(thickness, 0f), rotation);
+        }
+        /// <inheritdoc cref="BorderChamferBlurred(Vector2, Vector2, CornerChamfers, Color, float, float, float)"/>
+        public void BorderChamferBlurred(RectangleF rect, CornerChamfers chamfers, Color color, float blur, float thickness = 1f, float rotation = 0f) {
+            BorderChamferBlurred(new Vector2(rect.X, rect.Y), new Vector2(rect.Width, rect.Height), chamfers, color, blur, thickness, rotation);
         }
         private void DrawChamferBlurred(Vector2 xy, Vector2 size, CornerChamfers chamfers, Color color, float blur, float thickness, float rotation) {
             UpdatePixelSize(xy + size / 2f, (size / 2f).Length());

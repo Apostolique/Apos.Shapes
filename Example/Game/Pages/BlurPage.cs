@@ -13,7 +13,7 @@ namespace GameProject {
         protected override void DrawPage(float t, Vector2 mouse) {
             Vector2 c = Card(0, "Drop shadow", "A blurred copy under a card.\nIt spreads as the card lifts.");
             RectangleF table = Panel(c);
-            Sb.FillRectangle(new Vector2(table.X, table.Y), new Vector2(table.Width, table.Height), TWColor.Slate400, 10f);
+            Sb.FillRectangle(table, TWColor.Slate400, 10f);
             float lift = Wave(t, 3f);
             Vector2 at = c + new Vector2(-75, -45 - 6 * lift);
             Sb.FillRectangleBlurred(at + new Vector2(0, 4 + 10 * lift), new Vector2(150, 100), new Color(TWColor.Black, 0.55f - 0.15f * lift), 4 + 14 * lift, 12f);
@@ -81,7 +81,7 @@ namespace GameProject {
             float spread = 2f + 10f * Wave(t, 2.5f);
             Sb.FillCircleBlurred(orb, 26, TWColor.Fuchsia400, spread);
             RectangleF reach = Measure.CircleBlurred(orb, 26, spread);
-            Sb.BorderRectangle(new Vector2(reach.X, reach.Y), new Vector2(reach.Width, reach.Height), TWColor.Gray500, 1f, dash: DashStyle.FromCount(24, 0.6f));
+            Sb.BorderRectangle(reach, TWColor.Gray500, 1f, dash: DashStyle.FromCount(24, 0.6f));
             EndCard();
         }
     }

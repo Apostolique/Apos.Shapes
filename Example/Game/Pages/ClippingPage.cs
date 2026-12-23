@@ -14,14 +14,14 @@ namespace GameProject {
             Vector2 c = Card(0, "Clip rectangles", "Bouncing balls inside a\nrounded window.");
             var window = new RectangleF(c.X - 105, c.Y - 70, 210, 140);
             Sb.PushClip(window, 26f);
-            Sb.FillRectangle(new Vector2(window.X, window.Y), new Vector2(window.Width, window.Height), TWColor.Gray950);
+            Sb.FillRectangle(window, TWColor.Gray950);
             Color[] balls = [TWColor.Red500, TWColor.Amber400, TWColor.Sky500, TWColor.Emerald400];
             for (int i = 0; i < balls.Length; i++) {
                 var at = new Vector2(Bounce(t * (0.31f + i * 0.07f) + i * 0.3f) * 110, Bounce(t * (0.43f + i * 0.05f) + i * 0.6f) * 75);
                 Sb.FillCircle(c + at, 26, balls[i]);
             }
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(window.X, window.Y), new Vector2(window.Width, window.Height), TWColor.Gray500, 2f, 26f);
+            Sb.BorderRectangle(window, TWColor.Gray500, 2f, 26f);
             EndCard();
 
             c = Card(1, "Rotated clips", "A clip can turn, and its\nedge is antialiased.");
@@ -31,7 +31,7 @@ namespace GameProject {
             Sb.FillRectangle(c - new Vector2(145, 110), new Vector2(290, 220),
                 new Gradient(c, TWColor.Amber300, c + new Vector2(18, 18), TWColor.Gray800, _half, Gradient.Shape.Linear, Gradient.RepeatStyle.Sawtooth));
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(frame.X, frame.Y), new Vector2(frame.Width, frame.Height), TWColor.Gray100, 2f, 16f, turn);
+            Sb.BorderRectangle(frame, TWColor.Gray100, 2f, 16f, turn);
             EndCard();
 
             c = Card(2, "Nested clips", "PushClip and PopClip. Draws\nland where every clip overlaps.");
@@ -40,14 +40,14 @@ namespace GameProject {
             var inner = new RectangleF(lens.X - 45, lens.Y - 45, 90, 90);
             var rainbow = new Palette(new Vector3(0.5f), new Vector3(0.5f), new Vector3(1f), new Vector3(0f, 0.33f, 0.67f));
             Sb.PushClip(outer, 20f);
-            Sb.FillRectangle(new Vector2(outer.X, outer.Y), new Vector2(outer.Width, outer.Height), TWColor.Gray800);
+            Sb.FillRectangle(outer, TWColor.Gray800);
             Sb.PushClip(inner, 45f * Wave(t, 5f), t);
             Sb.ColorSpace = ColorSpace.Rgb;
             Sb.FillRectangle(c - new Vector2(145, 110), new Vector2(290, 220), new Gradient(c, c + new Vector2(60, 0), rainbow, Gradient.Shape.Radial, Gradient.RepeatStyle.Sawtooth));
             Sb.ColorSpace = ColorSpace.Oklab;
             Sb.PopClip();
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(outer.X, outer.Y), new Vector2(outer.Width, outer.Height), TWColor.Gray500, 2f, 20f);
+            Sb.BorderRectangle(outer, TWColor.Gray500, 2f, 20f);
             EndCard();
 
             c = Card(3, "Scrolling list", "A list scrolls inside a clip,\nunder its own frame.");
@@ -65,7 +65,7 @@ namespace GameProject {
             Sb.FillRectangle(new Vector2(list.X, list.Y), new Vector2(list.Width, 30), new Gradient(new Vector2(0, list.Y), TWColor.Gray950, new Vector2(0, list.Y + 30), WithAlpha(TWColor.Gray950, 0f)));
             Sb.FillRectangle(new Vector2(list.X, list.Bottom - 30), new Vector2(list.Width, 30), new Gradient(new Vector2(0, list.Bottom), TWColor.Gray950, new Vector2(0, list.Bottom - 30), WithAlpha(TWColor.Gray950, 0f)));
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(list.X, list.Y), new Vector2(list.Width, list.Height), TWColor.Gray600, 1.5f, 12f);
+            Sb.BorderRectangle(list, TWColor.Gray600, 1.5f, 12f);
             EndCard();
 
             c = Card(4, "Marquee", "Text clips like any shape, so\na ticker can scroll through.");
@@ -112,7 +112,7 @@ namespace GameProject {
             Sb.FillPath([c + new Vector2(-120, 60), c + new Vector2(-40, -10), c + new Vector2(40, 50), c + new Vector2(120, -20)], 6, TWColor.Lime300, dash: new DashStyle(14f, 10f, t));
             Label(c + new Vector2(20, -40), "hidden text", 22f, new Gradient(c - new Vector2(60, 0), TWColor.Amber300, c + new Vector2(100, 0), TWColor.Rose500));
             Sb.PopClip();
-            Sb.BorderRectangle(new Vector2(lensBox.X, lensBox.Y), new Vector2(lensBox.Width, lensBox.Height), TWColor.Gray400, 1.5f, 18f, MathF.Sin(t) * 0.3f, dash: new DashStyle(6f, 5f, t));
+            Sb.BorderRectangle(lensBox, TWColor.Gray400, 1.5f, 18f, MathF.Sin(t) * 0.3f, dash: new DashStyle(6f, 5f, t));
             EndCard();
         }
 
@@ -120,7 +120,7 @@ namespace GameProject {
             const float half = 120f;
             Vector2 textSize = Font.MeasureString(text, size);
             var bar = new RectangleF(center.X - half, center.Y - textSize.Y * 0.5f - 6, half * 2, textSize.Y + 12);
-            Sb.FillRectangle(new Vector2(bar.X, bar.Y), new Vector2(bar.Width, bar.Height), TWColor.Gray950, 6f);
+            Sb.FillRectangle(bar, TWColor.Gray950, 6f);
             Sb.PushClip(bar, 6f);
             float x = bar.X - distance % textSize.X;
             for (; x < bar.Right; x += textSize.X) {
