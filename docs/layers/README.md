@@ -54,6 +54,8 @@ Without one, the layer blends the way the batch does. Shapes inside a layer alwa
 
 A clip that's active when you call `PushLayer` cuts the finished layer, so a blur stops at its edge. A clip pushed inside the layer cuts what you draw in it, and then its edge gets blurred too. Clips pushed inside a layer end with it.
 
+To cut a layer to any other shape, see [masks](../clipping/README.md#any-shape).
+
 ## Nesting
 
 Layers can go inside other layers. An outer layer applies to the ones inside it, so a menu can fade out with its own shadows and glows.

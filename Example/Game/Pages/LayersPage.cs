@@ -9,7 +9,7 @@ namespace GameProject {
         public LayersPage(ShapeBatch sb, ShapeFont font) : base(sb, font) { }
 
         public override string Name => "Layers";
-        public override string Description => "A layer draws a group of shapes as one image, so an opacity, a blur or a blend state applies to all of it at once.";
+        public override string Description => "A layer draws a group of shapes as one image, so an opacity, a blur or a blend state applies to all of it at once. A mask cuts it to any shape.";
 
         protected override void DrawPage(float t, Vector2 mouse) {
             Vector2 c = Card(0, "Group opacity", "Fading each shape shows what's\nunder it. A layer fades as one.");
@@ -96,14 +96,22 @@ namespace GameProject {
             Sb.BorderRectangle(bottom, TWColor.Gray500, 1f, 10f);
             EndCard();
 
-            c = Card(7, "Nesting", "Each layer applies to the ones\ninside it.");
-            Sb.PushLayer(0.4f + 0.6f * Wave(t, 4f));
-            Sb.FillRectangle(new RectangleF(c.X - 100, c.Y - 75, 200, 150), TWColor.Indigo500, 16f);
-            Sb.PushLayer(blur: 6f, blend: BlendState.Additive);
-            for (int i = 0; i < 5; i++) Sb.FillCircle(c + Polar(t + i * MathF.Tau / 5f, 48), 14, TWColor.Amber400);
-            Sb.PopLayer();
-            for (int i = 0; i < 5; i++) Sb.FillCircle(c + Polar(t + i * MathF.Tau / 5f, 48), 9, TWColor.Amber100);
-            Sb.PopLayer();
+            c = Card(7, "Masks", "Any drawing can cut another\none, or cut a hole in it.");
+            Sb.PushMask();
+            Label(c + new Vector2(0, -45), "LAVA", 80f, TWColor.White);
+            Sb.ApplyMask();
+            Sb.FillRectangle(new RectangleF(c.X - 130, c.Y - 95, 260, 100), TWColor.Red800);
+            for (int i = 0; i < 7; i++) {
+                Sb.FillCircle(c + new Vector2(-105 + i * 35, -45 + 32 * MathF.Sin(t * (0.9f + i * 0.13f) + i * 2f)), 24, i % 2 == 0 ? TWColor.Orange500 : TWColor.Amber300);
+            }
+            Sb.PopMask();
+            var night = new RectangleF(c.X - 100, c.Y + 15, 200, 75);
+            Label(c + new Vector2(0, 52), "who's there?", 20f, TWColor.Amber200);
+            Sb.PushMask(invert: true, blur: 5f);
+            Sb.FillCircle(c + new Vector2(80 * MathF.Sin(t * 0.8f), 52), 28, TWColor.White);
+            Sb.ApplyMask();
+            Sb.FillRectangle(night, TWColor.Slate700, 12f);
+            Sb.PopMask();
             EndCard();
         }
 

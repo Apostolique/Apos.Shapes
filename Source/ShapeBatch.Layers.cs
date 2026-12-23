@@ -37,16 +37,19 @@ namespace Apos.Shapes {
                 throw new InvalidOperationException("Begin must be called before PushLayer.");
             }
 
-            float sigma = blur > 0f ? MathF.Min(blur / LayerPixelSize(), _maxLayerBlur) : 0f;
-            if (!(sigma >= _minLayerBlur)) sigma = 0f;
-            BlendState state = blend != null ? Premultiplied(blend) : _layer == null ? _blendState : BlendState.AlphaBlend;
+            float sigma = BlurPixels(blur);
+            BlendState state = blend != null ? Premultiplied(blend) : InheritedBlend;
+            OpenLayer(LayerKind.Group, opacity, sigma, state, opacity >= 1f && sigma == 0f && state == BlendState.AlphaBlend);
+        }
 
+        private Layer OpenLayer(LayerKind kind, float opacity, float sigma, BlendState blend, bool passThrough) {
             Layer layer = _layerPool.Count > 0 ? _layerPool.Pop() : new Layer();
+            layer.Kind = kind;
             layer.Parent = _layer;
             layer.Opacity = opacity > 0f ? MathF.Min(opacity, 1f) : 0f;
             layer.Sigma = sigma;
-            layer.Blend = state;
-            layer.PassThrough = opacity >= 1f && sigma == 0f && state == BlendState.AlphaBlend;
+            layer.Blend = blend;
+            layer.PassThrough = passThrough;
             layer.Reach = (_layer?.Reach ?? 0f) + LayerPad(sigma);
             layer.ClipBase = _clips.Count;
             layer.ClipFloor = _clipFloor;
@@ -56,45 +59,143 @@ namespace Apos.Shapes {
             if (!layer.PassThrough) {
                 _layer = layer;
                 // A perspective view can't put the clips on the finished layer, since its corners
-                // may not have a place in the world. They cut what's in it instead.
-                if (!_isPerspective) _clipFloor = _clips.Count;
+                // may not have a place in the world. They cut what's in it instead. A mask leaves
+                // them to what it cuts.
+                if (!_isPerspective || kind == LayerKind.Mask) _clipFloor = _clips.Count;
             }
             _clipsChanged = true;
+            return layer;
+        }
+
+        // How a layer blends when nothing says otherwise.
+        private BlendState InheritedBlend => _layer == null ? _blendState : BlendState.AlphaBlend;
+        private float BlurPixels(float blur) {
+            float sigma = blur > 0f ? MathF.Min(blur / LayerPixelSize(), _maxLayerBlur) : 0f;
+            return sigma >= _minLayerBlur ? sigma : 0f;
         }
 
         /// <summary>
         /// Ends the layer the last <see cref="PushLayer"/> started and draws it. Clips pushed inside
         /// the layer come off with it.
         /// </summary>
-        /// <exception cref="InvalidOperationException">No layer is open.</exception>
+        /// <exception cref="InvalidOperationException">No layer is open, or the last thing opened is a mask.</exception>
         public void PopLayer() {
-            if (_openLayers.Count == 0) {
-                throw new InvalidOperationException("PopLayer was called with no layer open.");
-            }
-            Layer layer = _openLayers[^1];
-            _openLayers.RemoveAt(_openLayers.Count - 1);
-            _clips.RemoveRange(layer.ClipBase, _clips.Count - layer.ClipBase);
-            _clipFloor = layer.ClipFloor;
-            _clipsChanged = true;
+            Layer layer = LastOpened(LayerKind.Group, "PopLayer was called without a PushLayer to match it.");
+            CloseLayer(layer);
             if (layer.PassThrough) {
                 Recycle(layer);
                 return;
             }
+            FinishLayer(layer);
+        }
 
-            _layer = layer.Parent;
+        /// <summary>
+        /// Starts a mask, which cuts what you draw to a shape of your own. Draw the mask, call
+        /// <see cref="ApplyMask"/>, draw what it cuts, and end with <see cref="PopMask"/>. Any mix
+        /// of shapes, text, textures and SVGs works as a mask. Where it's see-through, so is what
+        /// it cuts. Its colors don't matter. Masks nest.
+        /// </summary>
+        /// <remarks>
+        /// For a rectangle, a rounded rectangle or a circle, <see cref="PushClip"/> costs less. A
+        /// mask takes two layers; see <see cref="PushLayer"/>.
+        /// </remarks>
+        /// <param name="invert">Keeps what's outside the mask instead of what's inside it, to cut holes.</param>
+        /// <param name="blur">
+        /// Standard deviation of a Gaussian blur over the mask, in world units, for a soft edge.
+        /// </param>
+        /// <exception cref="InvalidOperationException"><see cref="Begin"/> was never called.</exception>
+        public void PushMask(bool invert = false, float blur = 0f) {
+            if (!_beginCalled) {
+                throw new InvalidOperationException("Begin must be called before PushMask.");
+            }
+            OpenLayer(LayerKind.Masked, 1f, 0f, InheritedBlend, false);
+            OpenLayer(LayerKind.Mask, 1f, BlurPixels(blur), invert ? _cutOutside : _cutInside, false);
+        }
+
+        /// <summary>
+        /// Ends the shapes of the mask that the last <see cref="PushMask"/> started. What's drawn
+        /// from here to <see cref="PopMask"/> gets cut by it. Clips pushed inside the mask come off.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">No mask is waiting for this.</exception>
+        public void ApplyMask() {
+            Layer mask = LastOpened(LayerKind.Mask, "ApplyMask was called without a PushMask to match it.");
+            CloseLayer(mask);
+            Layer masked = mask.Parent!;
+            masked.Mask = mask;
+            mask.Closed = true;
+            mask.EndRun = _runCount;
+            // It goes in once everything it cuts is there, but it draws first either way.
+            _layers.Add(mask);
+            if (mask.Targets.Count == 0) mask.Region = MeasureLayer(mask);
+            mask.Visible = mask.Region.Width > 0 && mask.Region.Height > 0;
+            // An empty mask lets nothing through.
+            if (!mask.Visible && mask.Blend == _cutInside) masked.Opacity = 0f;
+        }
+
+        /// <summary>
+        /// Draws what came after <see cref="ApplyMask"/>, cut by the mask. Clips pushed since then
+        /// come off with it.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">No mask is open, or it's missing its <see cref="ApplyMask"/>.</exception>
+        public void PopMask() {
+            Layer masked = LastOpened(LayerKind.Masked, "PopMask was called without a PushMask and an ApplyMask to match it.");
+            Layer mask = masked.Mask!;
+            masked.EndRun = _runCount;
+            if (masked.Opacity > 0f) {
+                if (masked.Targets.Count == 0) {
+                    masked.Region = MeasureLayer(masked);
+                    if (mask.Blend == _cutInside) masked.Region = Rectangle.Intersect(masked.Region, mask.Region);
+                }
+                if (mask.Visible && masked.Region.Width > 0 && masked.Region.Height > 0) {
+                    // Over everything in the layer, and past any clip.
+                    _clipFloor = _clips.Count;
+                    _clipsChanged = true;
+                    mask.Visible = EmitLayer(mask);
+                    // A flush since ApplyMask already drew it and took it off the list.
+                    if (mask.Done) _layers.Add(mask);
+                }
+            }
+            masked.Measured = true;
+            CloseLayer(masked);
+            FinishLayer(masked);
+        }
+
+        private Layer LastOpened(LayerKind kind, string message) {
+            if (_openLayers.Count == 0 || _openLayers[^1].Kind != kind) throw new InvalidOperationException(message);
+            return _openLayers[^1];
+        }
+        // Goes back to the layer around it, with the clips as they were.
+        private void CloseLayer(Layer layer) {
+            _openLayers.RemoveAt(_openLayers.Count - 1);
+            _clips.RemoveRange(layer.ClipBase, _clips.Count - layer.ClipBase);
+            _clipFloor = layer.ClipFloor;
+            _clipsChanged = true;
+            if (!layer.PassThrough) _layer = layer.Parent;
+        }
+        private void FinishLayer(Layer layer) {
             layer.EndRun = _runCount;
             layer.Closed = true;
             _layers.Add(layer);
             if (layer.Opacity > 0f) {
                 // One that started drawing in an earlier flush already has its region.
-                if (layer.Targets.Count == 0) layer.Region = MeasureLayer(layer);
+                if (layer.Targets.Count == 0 && !layer.Measured) layer.Region = MeasureLayer(layer);
                 layer.Visible = layer.Region.Width > 0 && layer.Region.Height > 0 && EmitLayer(layer);
             }
         }
 
+        private enum LayerKind {
+            Group,
+            Masked, // What a mask cuts, with the mask as the last thing drawn in it.
+            Mask,
+        }
+
         // A group of draws that goes to a render target of its own and comes back as one quad.
         private sealed class Layer {
+            public LayerKind Kind;
             public Layer? Parent; // The closest one around it that isn't a pass through.
+            public Layer? Mask;   // The mask that cuts it, once that's closed.
+            public bool Done;     // A mask that an earlier flush finished, waiting on what it cuts.
+            public bool Measured; // It already knows its region.
             public float Opacity;
             public float Sigma;   // The blur in pixels.
             public BlendState Blend = BlendState.AlphaBlend;
@@ -109,7 +210,7 @@ namespace Apos.Shapes {
             public bool Closed;
             public bool Visible;
             public Rectangle Region; // The part of the screen it covers, in pixels.
-            public int Quad;         // Its quad's first vertex.
+            public int Quad = -1;    // Its quad's first vertex, once it has one.
             public bool Started;     // An earlier flush already drew part of it.
             // What it draws into, then each smaller copy on the way to the size it blurs at. The
             // last one ends up holding the finished layer.
@@ -209,7 +310,7 @@ namespace Apos.Shapes {
             max += pad;
             // The clips that will cut the finished layer say how much of it can show. What's drawn
             // past that still counts as far as the blur brings it in.
-            if (!_isPerspective) {
+            if (layer.Kind != LayerKind.Mask && !_isPerspective) {
                 for (int i = Math.Max(layer.ClipFloor, layer.ClipBase - _clipFrames.Length); i < layer.ClipBase; i++) {
                     Clip c = _clips[i];
                     Vector2 clipMin = new(float.PositiveInfinity);
@@ -307,16 +408,18 @@ namespace Apos.Shapes {
                 int scale = 1;
                 while (scale < layer.Scale) {
                     scale *= Math.Min(layer.Scale / scale, 4);
-                    layer.Targets.Add(Rent(region.Width / scale, region.Height / scale));
+                    if (!layer.Done) layer.Targets.Add(Rent(region.Width / scale, region.Height / scale));
                 }
-                if (layer.Sigma > 0f) layer.Ping = Rent(region.Width / scale, region.Height / scale);
+                if (layer.Sigma > 0f && !layer.Done) layer.Ping = Rent(region.Width / scale, region.Height / scale);
 
                 RenderTarget2D finished = layer.Targets[^1];
                 float u = region.Width / scale / (float)finished.Width;
                 float v = region.Height / scale / (float)finished.Height;
-                SetTexCoord(layer.Quad + 1, u, 0f);
-                SetTexCoord(layer.Quad + 2, u, v);
-                SetTexCoord(layer.Quad + 3, 0f, v);
+                if (layer.Quad >= 0) {
+                    SetTexCoord(layer.Quad + 1, u, 0f);
+                    SetTexCoord(layer.Quad + 2, u, v);
+                    SetTexCoord(layer.Quad + 3, 0f, v);
+                }
 
                 // Layers draw in this order, so once this one is done, whatever it used on the
                 // way and the layers it took in are free for the ones after it.
@@ -334,6 +437,12 @@ namespace Apos.Shapes {
                 any = true;
                 if (layer.Targets.Count == 0) {
                     layer.Region = ScreenRegion(layer, new Vector2(float.NegativeInfinity), new Vector2(float.PositiveInfinity));
+                    // The mask has to cover all of what it cuts, or it leaves some of it.
+                    if (layer.Mask != null && layer.Mask.Blend == _cutInside) layer.Region = Rectangle.Intersect(layer.Region, layer.Mask.Region);
+                    if (layer.Region.Width <= 0 || layer.Region.Height <= 0) {
+                        layer.Opacity = 0f;
+                        continue;
+                    }
                     layer.Targets.Add(Rent(layer.Region.Width, layer.Region.Height));
                 }
             }
@@ -381,7 +490,7 @@ namespace Apos.Shapes {
             }
 
             foreach (Layer layer in _layers) {
-                if (!layer.Drawn) continue;
+                if (!layer.Drawn || layer.Done) continue;
                 DrawLayer(layer, layer.EndRun);
                 if (layer.Sigma > 0f) BlurLayer(layer);
             }
@@ -527,7 +636,16 @@ namespace Apos.Shapes {
         // The layers this flush drew are done. One that's still open keeps its target, and its
         // runs start over with the batch's.
         private void FinishLayers() {
-            foreach (Layer layer in _layers) Recycle(layer);
+            foreach (Layer layer in _layers) {
+                if (layer.Kind == LayerKind.Mask && !layer.Parent!.Closed) {
+                    // What it cuts is still drawing, so the finished mask stays around for it.
+                    layer.Done = true;
+                    if (layer.Targets.Count > 1) layer.Targets.RemoveRange(0, layer.Targets.Count - 1);
+                    layer.Ping = null;
+                } else {
+                    Recycle(layer);
+                }
+            }
             _layers.Clear();
             foreach (Layer layer in _openLayers) layer.FirstRun = 0;
 
@@ -537,7 +655,7 @@ namespace Apos.Shapes {
             for (int i = _targets.Count - 1; i >= 0; i--) {
                 Target target = _targets[i];
                 target.Rented = false;
-                foreach (Layer layer in _openLayers) target.Rented |= layer.Targets.Contains(target.Texture);
+                foreach (Layer layer in _openLayers) target.Rented |= layer.Targets.Contains(target.Texture) || (layer.Mask?.Targets.Contains(target.Texture) ?? false);
                 if (!target.Rented && _targetClock - target.LastUsed > _targetLifetime) {
                     target.Texture.Dispose();
                     _targets.RemoveAt(i);
@@ -546,6 +664,9 @@ namespace Apos.Shapes {
         }
         private void Recycle(Layer layer) {
             layer.Parent = null;
+            layer.Mask = null;
+            layer.Quad = -1;
+            layer.Done = layer.Measured = false;
             layer.Targets.Clear();
             layer.Ping = null;
             layer.Closed = layer.Visible = layer.Started = false;
@@ -614,6 +735,15 @@ namespace Apos.Shapes {
         private Layer? _layer;
         // The first of the clips that applies to draws. The ones before it apply to a layer.
         private int _clipFloor;
+        // Keep what's under the mask, or what isn't, going by its alpha.
+        private readonly BlendState _cutInside = CutState(Blend.SourceAlpha);
+        private readonly BlendState _cutOutside = CutState(Blend.InverseSourceAlpha);
+        private static BlendState CutState(Blend keep) => new() {
+            ColorSourceBlend = Blend.Zero,
+            AlphaSourceBlend = Blend.Zero,
+            ColorDestinationBlend = keep,
+            AlphaDestinationBlend = keep,
+        };
         // Never disposed, since the device can still have one set after the batch is gone.
         private readonly Dictionary<BlendState, BlendState> _premultiplied = new();
 

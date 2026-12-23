@@ -72,6 +72,36 @@ _sb.PopClip();
 
 Up to four clips that cut across each other apply at once. A clip that sits whole inside another one doesn't count toward that, which covers the usual case of panels inside panels. `SetClipRect` replaces every clip that's active with its own.
 
+## Any shape
+
+Clips are rectangles. To cut your draws to any other shape, use a mask. Draw the mask after `PushMask`, then call `ApplyMask`, draw what the mask cuts, and call `PopMask`:
+
+```csharp
+_sb.PushMask();
+_sb.DrawString(_font, "MASK", new Vector2(20, 5), 120f, Color.White);
+_sb.ApplyMask();
+_sb.FillRectangle(new Vector2(0, 0), new Vector2(330, 160), gradient);
+_sb.PopMask();
+```
+
+![The word MASK filled with a gradient](mask.png)
+
+Anything can be a mask: shapes, paths, text, textures, SVGs, or a mix of them. Its colors don't matter. Where the mask is see-through, so is what it cuts.
+
+`invert` cuts a hole instead, and `blur` softens the edge. `blur` is in world units, like the [blurred shapes](../blur/README.md):
+
+```csharp
+_sb.PushMask(invert: true, blur: 8f);
+_sb.FillCircle(new Vector2(165, 80), 45f, Color.White);
+_sb.ApplyMask();
+_sb.FillRectangle(new Vector2(20, 20), new Vector2(290, 120), color, 16f);
+_sb.PopMask();
+```
+
+![A rounded rectangle with a soft round hole in it](mask-invert.png)
+
+Masks nest, and they work with clips. A mask costs more than a clip though. It draws the mask and what it cuts to render targets of their own first, the same way [layers](../layers/README.md) do. Use `PushClip` for a rectangle, a rounded rectangle or a circle.
+
 ## Follow up
 
 [Layers](../layers/README.md), a guide that shows how to fade, blur and blend a group of shapes as one.

@@ -4213,7 +4213,7 @@ namespace Apos.Shapes {
                 throw new InvalidOperationException("EndPath or ClosePath must be called before calling End.");
             }
             if (_openLayers.Count > 0) {
-                throw new InvalidOperationException("PopLayer must be called before calling End.");
+                throw new InvalidOperationException("PopLayer or PopMask must be called before calling End.");
             }
             _beginCalled = false;
 

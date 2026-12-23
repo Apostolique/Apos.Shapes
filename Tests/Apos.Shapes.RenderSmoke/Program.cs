@@ -42,6 +42,7 @@ internal sealed class SmokeGame : Game {
         AdditiveAddsTheColor();
         LayerFadesAsOne();
         LayerBlurSpreads();
+        MaskCutsWhatFollows();
         LayersKeepTheTarget(RenderTargetUsage.PreserveContents);
         LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
 
@@ -207,6 +208,22 @@ internal sealed class SmokeGame : Game {
             int most = Math.Max(Math.Max(left, right), Math.Max(top, bottom));
             int least = Math.Min(Math.Min(left, right), Math.Min(top, bottom));
             Check(least >= 247 && most <= 263 && most - least <= 8, $"layer blurred by {blur} is even on every side (edges sum to {left}, {right}, {top}, {bottom})");
+        }
+    }
+
+    // A round mask over a square, and the same mask inverted.
+    private void MaskCutsWhatFollows() {
+        foreach (bool invert in new[] { false, true }) {
+            Color[] px = Draw(RenderTargetUsage.PreserveContents, batch => {
+                batch.PushMask(invert);
+                batch.FillCircle(new Vector2(50, 50), 25, Color.White);
+                batch.ApplyMask();
+                batch.FillRectangle(new Vector2(10, 10), new Vector2(80, 80), Color.Red);
+                batch.PopMask();
+            });
+            Color inside = Get(px, Height, 50, 50);
+            Color outside = Get(px, Height, 15, 15);
+            Check(invert ? IsBlack(inside) && IsRed(outside) : IsRed(inside) && IsBlack(outside), $"{(invert ? "inverted mask" : "mask")} cuts what follows");
         }
     }
 
