@@ -50,6 +50,30 @@ _sb.DrawString(_font, "Glow", new Vector2(145, 20), 60f, Color.White);
 
 Without one, the layer blends the way the batch does. Shapes inside a layer always blend with each other normally.
 
+## Frosted glass
+
+A layer can blur a texture too. If your game draws its scene to a `RenderTarget2D`, you can draw that scene again inside a panel, blurred:
+
+```csharp
+_sb.Begin();
+_sb.Draw(_scene, Vector2.Zero);
+
+var panel = new RectangleF(40, 90, 230, 130);
+var area = new RectangleF(-30, -30, _scene.Width + 60, _scene.Height + 60);
+_sb.PushClip(panel, 16f);
+_sb.PushLayer(blur: 8f);
+_sb.Draw(_scene, area, area, Color.White);
+_sb.PopLayer();
+_sb.PopClip();
+
+_sb.DrawRectangle(panel, new Color(255, 255, 255, 40), new Color(255, 255, 255, 120), 1.5f, 16f);
+_sb.End();
+```
+
+![Two glass panels with a blurred city behind them](glass.png)
+
+`area` is a little larger than the scene, by about three to four times the blur. That repeats the scene's last pixels past its edges, so a panel at the edge of the screen has something to blur. Use a [mask](../clipping/README.md#any-shape) instead of the clip for a panel of any other shape. Only the part inside the clip gets blurred, so a small panel is cheap.
+
 ## Clips
 
 A clip that's active when you call `PushLayer` cuts the finished layer, so a blur stops at its edge. A clip pushed inside the layer cuts what you draw in it, and then its edge gets blurred too. Clips pushed inside a layer end with it.
