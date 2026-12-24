@@ -45,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `FillPath`, `BorderPath` and `DrawPath` draw a `ShapePath` with a position, rotation, scale and origin, filled nonzero or even-odd.
 - `ShapePath.Prepare` bakes a path ahead of its first draw, and `ShapePath.Flatten` hands back an outline as a polyline.
 - `Measure.Path` measures a drawn `ShapePath`.
-- `FillRectangle` and `DrawRectangle` take a texture, with rounded corners and a border. (#47)
+- `FillRectangle` and `DrawRectangle` take a texture, with rounded corners and a border.
 - Support for MonoGame's WebGL2 browser platform.
 
 ## [0.10.1] - 2026-11-10
@@ -329,7 +329,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
-- Gradient banding dither. (#25) Shape colors get half an 8-bit step of screen-space noise before quantization, which dissolves the bands slow gradients produce on 8-bit render targets. `DitherStrength` on the ShapeBatch scales it in 8-bit steps (0 disables it), and `DitherNoiseSource` picks between an embedded blue noise tile and `InterleavedGradient`. See the [gradients guide](docs/gradients/README.md).
+- Gradient banding dither. Shape colors get half an 8-bit step of screen-space noise before quantization, which dissolves the bands slow gradients produce on 8-bit render targets. `DitherStrength` on the ShapeBatch scales it in 8-bit steps (0 disables it), and `DitherNoiseSource` picks between an embedded blue noise tile and `InterleavedGradient`. See the [gradients guide](docs/gradients/README.md).
 
 ## [0.7.3] - 2026-07-18
 
@@ -368,7 +368,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
-- On macOS OpenGL, a packed 0 byte could decode as ~255 in the shader which corrupted colors. (#33)
+- On macOS OpenGL, a packed 0 byte could decode as ~255 in the shader which corrupted colors.
 - Drawing a line with the same start and end positions passed the anti-aliasing size as the circle's rotation.
 - Gradient offsets no longer divide by zero when both gradient positions are the same.
 - A transparent color in a gradient no longer tints the other color during the transition.
@@ -433,7 +433,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Fixed
 
 - The border and fill color used to overlap. It would look bad when using a transparent border color.
-- The arc and ring angles were wrong. (#16)
+- The arc and ring angles were wrong.
 
 ### Optimized
 
