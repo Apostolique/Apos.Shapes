@@ -6,6 +6,7 @@
     <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
     <AssemblyName>Example</AssemblyName>
     <WasmBuildNative>true</WasmBuildNative>
+    <RunAOTCompilation>true</RunAOTCompilation>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <MonoGamePlatform>WebGL2</MonoGamePlatform>
   </PropertyGroup>
