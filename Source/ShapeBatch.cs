@@ -720,8 +720,8 @@ namespace Apos.Shapes {
                     Vector2 dir = new(cosL, sinL);
                     Vector2 perp = new(-sinL, cosL);
 
-                    // The third spare slot is the far end's half width, matched here so the shader
-                    // reads the plain capsule; see FillLineBlurred, which is where it differs.
+                    // The third spare slot is the far end's half width, which only differs in
+                    // FillLineBlurred.
                     EmitHollowQuad(a - perp * outerRadius, a + dir * length - perp * outerRadius, a + dir * length - perp * holeRadius, a - perp * holeRadius,
                         new Vector2(0f, -outerRadius), new Vector2(length, -outerRadius), new Vector2(length, -holeRadius), new Vector2(0f, -holeRadius),
                         VertexShape.Shape.Line, fill, border, thickness, radius, length, aaSize, radius, 0f, 0f, radius, 0f);
@@ -756,7 +756,7 @@ namespace Apos.Shapes {
 
             if (IsLocal(fill, border)) GradientToWorld(ref fill, ref border, a, Vector2.Zero, MathF.Atan2(b.Y - a.Y, b.X - a.X));
 
-            VertexShape v = new(topLeft, new Vector2(-radius1, -radius1), VertexShape.Shape.Line, fill, border, thickness, radius, width, aaSize: Aa(aaSize), rounded: radius, a: rd.Period, b: rd.FracPhase, c: radius, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
+            VertexShape v = new(topLeft, new Vector2(-radius1, -radius1), VertexShape.Shape.Line, fill, border, thickness, radius, width, aaSize: Aa(aaSize), rounded: radius, a: rd.Period, b: rd.Frac, c: radius, d: rd.Start, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
             _vertices[_vertexCount + 0] = v;
             v.CopyTo(ref _vertices[_vertexCount + 1], topRight, new Vector2(width1, -radius1));
             v.CopyTo(ref _vertices[_vertexCount + 2], bottomRight, new Vector2(width1, radius1));
@@ -1309,7 +1309,7 @@ namespace Apos.Shapes {
                     // two. Overlap mode keeps the fan: its cross sections leave the bisector, so a
                     // shared tip would put the corner in both quads and blend it twice. So do
                     // dashed paths, where the pattern walks a fillet the fan geometry carries.
-                    // (See also PathDashCut in the shader.)
+                    // (See also PieceEdge in the shader.)
                     if (jd.Theta > 1e-4f && !dashed && jd.Join == PathJoin.Round
                         && jd.Mode == PathJointMode.Partition
                         && h * (1f / cHalf - 1f) <= _pathMiterForFanPixels * _pixelSize) {
@@ -2321,6 +2321,12 @@ namespace Apos.Shapes {
 
             UpdatePixelSize(a, b, c, 0f);
             float aaOffset = AaOffset(aaSize);
+            // Everything from here on is measured from the triangle's middle, which keeps the
+            // shader's coordinates small and exact however far out in the world it sits.
+            Vector2 origin = a + ((b - a) + (c - a)) / 3f;
+            a -= origin;
+            b -= origin;
+            c -= origin;
             float winding = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
             if (winding > 0) {
                 (b, c) = (c, b);
@@ -2350,8 +2356,8 @@ namespace Apos.Shapes {
                 B = a;
             }
 
-            float area = 0.5f * MathF.Abs(a.X * (b.Y - c.Y) + b.X * (c.Y - a.Y) + c.X * (a.Y - b.Y));
-            float height = 2f * area / longestSide;
+            winding = MathF.Abs(winding);
+            float height = longestSide > 0f ? winding / longestSide : 0f;
 
             float offset = aaOffset;
 
@@ -2359,7 +2365,7 @@ namespace Apos.Shapes {
             // opposite vertex. Two directions serve all six corners, where normalizing per corner
             // the way the helpers did took six; the sign flips between them are exact, so the
             // corners land bit for bit where they always did.
-            Vector2 uAB = Vector2.Normalize(B - A);
+            Vector2 uAB = longestSide > 0f ? Vector2.Normalize(B - A) : Vector2.UnitX;
             var D = A - uAB * offset;
             var E = B + uAB * offset;
             Vector2 uDE = Vector2.Normalize(E - D);
@@ -2370,17 +2376,21 @@ namespace Apos.Shapes {
             var bottomRight = D - nDE * (height + offset);
             var bottomLeft = E - nDE * (height + offset);
 
-            float inCenterX = (sideB * a.X + sideC * b.X + sideA * c.X) / (sideB + sideC + sideA);
-            float inCenterY = (sideB * a.Y + sideC * b.Y + sideA * c.Y) / (sideB + sideC + sideA);
-            float inRadius = MathF.Sqrt((-sideB + sideC + sideA) * (sideB - sideC + sideA) * (sideB + sideC - sideA) / (sideB + sideC + sideA)) / 2f;
-            float ratioDistance = (inRadius - rounded) / inRadius;
+            // Three corners on one line have no incircle, so there is nothing to round.
+            float perimeter = sideA + sideB + sideC;
+            bool flat = !(winding > 0f);
+            float inCenterX = flat ? 0f : (sideB * a.X + sideC * b.X + sideA * c.X) / perimeter;
+            float inCenterY = flat ? 0f : (sideB * a.Y + sideC * b.Y + sideA * c.Y) / perimeter;
+            float inRadius = flat ? 0f : winding / perimeter;
+            if (flat) rounded = 0f;
+            float ratioDistance = flat ? 1f : (inRadius - rounded) / inRadius;
 
             if (ratioDistance < 0.001f) {
                 ratioDistance = 0.001f;
                 rounded = inRadius - inRadius * ratioDistance;
             }
 
-            if (dash.IsEnabled && thickness > 0f) {
+            if (dash.IsEnabled && thickness > 0f && !flat) {
                 // Every triangle's medial axis is the three bisectors meeting at the incenter, so
                 // the splits are where the incircle touches each edge. The pieces are laid out
                 // around the incenter, which keeps their coordinates small. a, b, c run counter
@@ -2395,7 +2405,7 @@ namespace Apos.Shapes {
                     splits[k] = from - edge * (Vector2.Dot(from, edge) / edge.LengthSquared());
                 }
                 radii.Fill(rounded);
-                if (EmitDashedOutline(hub, 0f, outline, radii, splits, Vector2.Zero, fill, border, thickness, aaOffset, aaSize, dash)) return;
+                if (EmitDashedOutline(origin + hub, 0f, outline, radii, splits, Vector2.Zero, fill, border, thickness, aaOffset, aaSize, dash)) return;
             }
 
             A = new Vector2(inCenterX + (ratioDistance * (a.X - inCenterX)), inCenterY + (ratioDistance * (a.Y - inCenterY)));
@@ -2417,18 +2427,17 @@ namespace Apos.Shapes {
                         // Offsetting outward the hole corners must stay on the rounded band, offsetting inward the erosion is an exact scale.
                         innerCorners[i] = holeOffset <= 0f ? inCenter + (corners[i] - inCenter) * scaleIn : corners[i] + Vector2.Normalize(corners[i] - inCenter) * holeOffset;
                     }
-                    // This shape's local coordinates are the world coordinates themselves.
-                    EmitHollowFrame(Vector2.Zero, 0f, outerCorners, innerCorners, VertexShape.Shape.Triangle, fill, border, thickness, A.X, A.Y, aaSize, rounded, B.X, B.Y, C.X, C.Y);
-                    if (interior) EmitInterior(Vector2.Zero, 0f, innerCorners, fill, aaSize);
+                    EmitHollowFrame(origin, 0f, outerCorners, innerCorners, VertexShape.Shape.Triangle, fill, border, thickness, A.X, A.Y, aaSize, rounded, B.X, B.Y, C.X, C.Y);
+                    if (interior) EmitInterior(origin, 0f, innerCorners, fill, aaSize);
                     return;
                 }
             }
 
-            VertexShape v = new(topLeft, topLeft, VertexShape.Shape.Triangle, fill, border, thickness, A.X, height: A.Y, aaSize: Aa(aaSize), rounded: rounded, a: B.X, b: B.Y, c: C.X, d: C.Y, colorSpace: ColorSpace, ramps: _ramps);
+            VertexShape v = new(origin + topLeft, topLeft, VertexShape.Shape.Triangle, fill, border, thickness, A.X, height: A.Y, aaSize: Aa(aaSize), rounded: rounded, a: B.X, b: B.Y, c: C.X, d: C.Y, colorSpace: ColorSpace, ramps: _ramps);
             _vertices[_vertexCount + 0] = v;
-            v.CopyTo(ref _vertices[_vertexCount + 1], topRight, topRight);
-            v.CopyTo(ref _vertices[_vertexCount + 2], bottomRight, bottomRight);
-            v.CopyTo(ref _vertices[_vertexCount + 3], bottomLeft, bottomLeft);
+            v.CopyTo(ref _vertices[_vertexCount + 1], origin + topRight, topRight);
+            v.CopyTo(ref _vertices[_vertexCount + 2], origin + bottomRight, bottomRight);
+            v.CopyTo(ref _vertices[_vertexCount + 3], origin + bottomLeft, bottomLeft);
 
             _vertexCount += 4;
             _indexCount += 6;
@@ -3031,7 +3040,7 @@ namespace Apos.Shapes {
                 float capMargin = MathF.Asin(MathF.Min((radius2 + aaOffset + _pixelSize) / holeRadius, 1f));
                 float halfSpan = angleSize + capMargin;
                 bool wrap = halfSpan >= MathF.PI;
-                EmitHollowAnnulus(center, rotation, Vector2.Zero, 0f, wrap ? MathF.PI : halfSpan, new Vector2(holeRadius), new Vector2(radius1 + radius2 + aaOffset + _pixelSize), wrap, VertexShape.Shape.Arc, fill, border, thickness, radius1, dashHeight, aaSize, 0f, sin, cos, radius2, rd.FracPhase, rd.TypeDigit);
+                EmitHollowAnnulus(center, rotation, Vector2.Zero, 0f, wrap ? MathF.PI : halfSpan, new Vector2(holeRadius), new Vector2(radius1 + radius2 + aaOffset + _pixelSize), wrap, VertexShape.Shape.Arc, fill, border, thickness, radius1, dashHeight, aaSize, rd.Start, sin, cos, radius2, rd.Frac, rd.TypeDigit);
                 return;
             }
 
@@ -3048,7 +3057,7 @@ namespace Apos.Shapes {
 
             GradientToWorld(ref fill, ref border, center, Vector2.Zero, angle1);
 
-            VertexShape v = new(topLeft, new Vector2(-radius3, -radius3), VertexShape.Shape.Arc, fill, border, thickness, radius1, height: dashHeight, aaSize: Aa(aaSize), a: sin, b: cos, c: radius2, d: rd.FracPhase, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
+            VertexShape v = new(topLeft, new Vector2(-radius3, -radius3), VertexShape.Shape.Arc, fill, border, thickness, radius1, height: dashHeight, aaSize: Aa(aaSize), rounded: rd.Start, a: sin, b: cos, c: radius2, d: rd.Frac, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
             _vertices[_vertexCount + 0] = v;
             v.CopyTo(ref _vertices[_vertexCount + 1], topRight, new Vector2(radius3, -radius3));
             v.CopyTo(ref _vertices[_vertexCount + 2], bottomRight, new Vector2(radius3, radius3));
@@ -3127,7 +3136,7 @@ namespace Apos.Shapes {
                 float capMargin = MathF.Asin(MathF.Min((aaOffset + _pixelSize) / holeRadius, 1f));
                 float halfSpan = angleSize + capMargin;
                 bool wrap = halfSpan >= MathF.PI;
-                EmitHollowAnnulus(center, rotation, Vector2.Zero, 0f, wrap ? MathF.PI : halfSpan, new Vector2(holeRadius), new Vector2(radius1 + radius2 + aaOffset + _pixelSize), wrap, VertexShape.Shape.Ring, fill, border, thickness, radius1, dashHeight, aaSize, 0f, cos, sin, radius2, rd.FracPhase, rd.TypeDigit);
+                EmitHollowAnnulus(center, rotation, Vector2.Zero, 0f, wrap ? MathF.PI : halfSpan, new Vector2(holeRadius), new Vector2(radius1 + radius2 + aaOffset + _pixelSize), wrap, VertexShape.Shape.Ring, fill, border, thickness, radius1, dashHeight, aaSize, rd.Start, cos, sin, radius2, rd.Frac, rd.TypeDigit);
                 return;
             }
 
@@ -3144,7 +3153,7 @@ namespace Apos.Shapes {
 
             GradientToWorld(ref fill, ref border, center, Vector2.Zero, angle1);
 
-            VertexShape v = new(topLeft, new Vector2(-radius3, -radius3), VertexShape.Shape.Ring, fill, border, thickness, radius1, height: dashHeight, aaSize: Aa(aaSize), a: cos, b: sin, c: radius2, d: rd.FracPhase, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
+            VertexShape v = new(topLeft, new Vector2(-radius3, -radius3), VertexShape.Shape.Ring, fill, border, thickness, radius1, height: dashHeight, aaSize: Aa(aaSize), rounded: rd.Start, a: cos, b: sin, c: radius2, d: rd.Frac, colorSpace: ColorSpace, ramps: _ramps, dash: rd.TypeDigit);
             _vertices[_vertexCount + 0] = v;
             v.CopyTo(ref _vertices[_vertexCount + 1], topRight, new Vector2(radius3, -radius3));
             v.CopyTo(ref _vertices[_vertexCount + 2], bottomRight, new Vector2(radius3, radius3));
@@ -4594,6 +4603,7 @@ namespace Apos.Shapes {
         private void SetParameters(ShaderEffect effect) {
             effect.ViewProjection.SetValue(_targetTransform);
             effect.HalfViewport?.SetValue(_targetHalfViewport);
+            effect.PixelFootprint?.SetValue(PixelFootprint());
             effect.DitherScale?.SetValue(DitherStrength / 255f);
             effect.DitherMode?.SetValue(DitherNoiseSource == DitherNoise.BlueNoise ? 1f : 0f);
             effect.RampTexel?.SetValue(new Vector2(1f / (Ramp.Width * 2), _rampAtlas != null ? 1f / _rampAtlas.Height : 0f));
@@ -4676,6 +4686,26 @@ namespace Apos.Shapes {
             if (det <= 1e-20f) return _pixelSize; // Degenerate view, keep the previous estimate.
             float sMax = MathF.Sqrt(0.5f * (a + MathF.Sqrt(MathF.Max(a * a - 4f * det * det, 0f))));
             return sMax / det; // 1 / σmin of world→screen = σmax of screen→world.
+        }
+
+        // The least and the most world units a pixel spans, which is what the shader antialiases
+        // with. Zero under perspective, where it differs per pixel and the shader works it out.
+        private Vector2 PixelFootprint() {
+            if (_isPerspective) return Vector2.Zero;
+            ref Matrix t = ref _targetTransform;
+            // The viewport being drawn to, which a target set since Begin may have changed.
+            Viewport viewport = _graphicsDevice.Viewport;
+            float halfWidth = viewport.Width * 0.5f / t.M44;
+            float halfHeight = viewport.Height * 0.5f / t.M44;
+            float jxx = t.M11 * halfWidth;
+            float jxy = t.M21 * halfWidth;
+            float jyx = t.M12 * halfHeight;
+            float jyy = t.M22 * halfHeight;
+            float a = jxx * jxx + jxy * jxy + jyx * jyx + jyy * jyy;
+            float det = MathF.Abs(jxx * jyy - jxy * jyx);
+            if (!(det > 1e-20f)) return Vector2.Zero;
+            float sMax = MathF.Sqrt(0.5f * (a + MathF.Sqrt(MathF.Max(a * a - 4f * det * det, 0f))));
+            return new Vector2(1f / sMax, sMax / det);
         }
 
         // Under perspective the pixel size varies across the plane, so each draw call
@@ -5125,7 +5155,7 @@ namespace Apos.Shapes {
             // The colors and gradients pack once for the whole outline; each piece only changes its
             // corners and which corner of the outline it walks.
             PrepareQuad(fill, border);
-            VertexShape template = new(Vector2.Zero, Vector2.Zero, VertexShape.Shape.OutlinePiece, fill, border, thickness, pattern.Period, pattern.FracPhase, aaSize: Aa(aaSize), colorSpace: ColorSpace, ramps: _ramps, dash: pattern.TypeDigit);
+            VertexShape template = new(Vector2.Zero, Vector2.Zero, VertexShape.Shape.OutlinePiece, fill, border, thickness, pattern.Period, pattern.Frac, aaSize: Aa(aaSize), colorSpace: ColorSpace, ramps: _ramps, dash: pattern.TypeDigit);
 
             // Past the band and its fade a transparent fill leaves nothing to draw, and a flat
             // one is nothing but its color, so a piece skips its share of the hole once that
@@ -5197,7 +5227,7 @@ namespace Apos.Shapes {
                     if (skips[prev]) poly[m++] = g1;
                     poly[m++] = f1;
                 }
-                template.Meta2 = new Vector4(c.Turn, c.Cut > 0f ? -c.Cut : c.Radius, c.PatternRadius, c.Start);
+                template.Meta2 = new Vector4(c.Turn, c.Cut > 0f ? -c.Cut : c.Radius, c.PatternRadius, c.Start + pattern.Start);
                 EmitPieceFan(template, c, poly[..m], origin, sin, cos);
                 if (skips[k] && interior) {
                     ReadOnlySpan<Vector2> chain = inner[(k == 0 ? 0 : innerEnds[k - 1])..innerEnds[k]];
@@ -5582,7 +5612,7 @@ namespace Apos.Shapes {
 
             PrepareQuad(fill, border);
             (float sin, float cos) = SinCos(tall ? rotation + MathF.PI * 0.5f : rotation);
-            VertexShape template = new(Vector2.Zero, Vector2.Zero, VertexShape.Shape.Ellipse, fill, border, thickness, radius1, radius2, aaSize: Aa(aaSize), rounded: pattern.FracPhase, colorSpace: ColorSpace, ramps: _ramps, dash: pattern.TypeDigit);
+            VertexShape template = new(Vector2.Zero, Vector2.Zero, VertexShape.Shape.Ellipse, fill, border, thickness, radius1, radius2, aaSize: Aa(aaSize), rounded: pattern.Frac, colorSpace: ColorSpace, ramps: _ramps, dash: pattern.TypeDigit);
             // Clockwise on screen, the quadrants run from the end of the major axis through the
             // end of the minor one and back, mirrored in turn, every other one walking the folded
             // angle backwards. The pattern starts on the ellipse's own +x axis either way, which
@@ -5595,7 +5625,7 @@ namespace Apos.Shapes {
                 double offset = tall ? (q == 0 || q == 3 ? 1.0 : 3.0) * quarter : (q == 0 ? 0.0 : q == 3 ? 4.0 : 2.0) * quarter;
                 for (int j = 0; j < k; j++) {
                     int i = back ? k - 1 - j : j;
-                    template.Meta2 = EllipseCubic(cuts[i], cuts[i + 1], lengths[i], lengths[i + 1], EllipseSpeed(a, b, cuts[i]), EllipseSpeed(a, b, cuts[i + 1]), back ? -1.0 : 1.0, offset, period);
+                    template.Meta2 = EllipseCubic(cuts[i], cuts[i + 1], lengths[i], lengths[i + 1], EllipseSpeed(a, b, cuts[i]), EllipseSpeed(a, b, cuts[i + 1]), back ? -1.0 : 1.0, offset + pattern.Start, period);
                     int from = back ? i + 1 : i;
                     int to = back ? i : i + 1;
                     PrepareQuad();
@@ -5804,6 +5834,7 @@ namespace Apos.Shapes {
             public readonly Effect Effect;
             public readonly EffectParameter ViewProjection;
             public readonly EffectParameter? HalfViewport;
+            public readonly EffectParameter? PixelFootprint;
             public readonly EffectParameter? DitherScale;
             public readonly EffectParameter? DitherMode;
             public readonly EffectParameter? RampTexel;
@@ -5826,6 +5857,7 @@ namespace Apos.Shapes {
                 ViewProjection = effect.Parameters["view_projection"];
                 // Null-safe so custom effects compiled before these parameters existed keep working.
                 HalfViewport = effect.Parameters["half_viewport"];
+                PixelFootprint = effect.Parameters["pixel_footprint"];
                 DitherScale = effect.Parameters["dither_scale"];
                 DitherMode = effect.Parameters["dither_mode"];
                 RampTexel = effect.Parameters["ramp_texel"];

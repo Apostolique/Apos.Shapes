@@ -103,9 +103,8 @@ namespace Apos.Shapes {
 
         internal bool IsEnabled => _count >= 1f ? _fill < 1f : Spacing > 0f && Size >= 0f;
 
-        // Fits the pattern to a contour and packs it for the shader: the snapped period rides as a
-        // full float while the dash fraction and phase, both period-relative, share one float as two
-        // 11 bit values. The phase convention puts a dash's center at u = phase * period. A snapped
+        // Fits the pattern to a contour. The phase convention puts a dash's center at
+        // u = phase * period. A snapped
         // count is taken from fit where one is given, which lets a border pick its count from its
         // outer edge and so keep it while the border's thickness changes.
         internal ResolvedDash Resolve(float length, bool closed, float fit = 0f) {
@@ -158,35 +157,22 @@ namespace Apos.Shapes {
         }
     }
 
-    // A dash pattern fitted to one shape's contour. TypeDigit 0 means not dashed; Period and
-    // FracPhase travel in shape-specific spare vertex channels.
+    // A dash pattern fitted to one shape's contour. TypeDigit 0 means not dashed. Period and Frac
+    // travel in spare vertex channels, and Start goes into wherever the shape counts its contour
+    // from, so the shader's own count starts on the middle of a dash and never sees a phase.
     internal readonly struct ResolvedDash {
         public ResolvedDash(float period, float frac, float phase, int typeDigit) {
             Period = period;
             Frac = frac;
             Phase = phase;
-            FracPhase = PackedPair.Pack11(frac, phase);
+            Start = -phase * period;
             TypeDigit = typeDigit;
         }
 
         public readonly float Period;
         public readonly float Frac;
         public readonly float Phase;
-        public readonly float FracPhase;
+        public readonly float Start;
         public readonly int TypeDigit;
-
-        // The same pattern seen from a point further along the contour. Sliding the phase back by
-        // how far in the shape starts reading is the same as measuring from the shape's origin,
-        // which is what lets a path hand each segment a contour coordinate that starts at zero,
-        // for when it has no channel left to carry a running total. Both quads at a joint round
-        // the phase separately, so a dash edge can land up to a period over 2047 apart on the two
-        // sides of the seam - subpixel until the view is zoomed far in, and only paid by strokes
-        // that taper, since a uniform one still sends the total and rounds nothing.
-        public ResolvedDash AtOffset(float distance) {
-            if (TypeDigit == 0) return this;
-            float phase = Phase - distance / Period;
-            phase -= MathF.Floor(phase);
-            return new ResolvedDash(Period, Frac, phase, TypeDigit);
-        }
     }
 }

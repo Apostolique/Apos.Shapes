@@ -15,6 +15,9 @@
 
 float4x4 view_projection;
 float2 half_viewport;
+// The least and the most world units a pixel spans, over every direction. A perspective view
+// changes them across the screen, so it leaves them at 0 and the shader measures its own.
+float2 pixel_footprint;
 float dither_scale; // DitherStrength / 255, folded on the CPU so the shader adds ±half an 8-bit LSB directly.
 float dither_mode; // 0: interleaved gradient noise, 1: the blue noise tile.
 float2 ramp_texel; // 1 / the ramp table's texel counts: x across a row, y across the rows.
@@ -152,12 +155,6 @@ float ChamferBoxSDF(float2 p, float2 b, float4 r) {
     float4 e = float4(p.x - p.y, p.x + p.y, -p.x - p.y, -p.x + p.y) - (b.x + b.y) + r;
     return max(d, max(max(e.x, e.y), max(e.z, e.w)) * 0.70710678119);
 }
-float SegmentSDF(float2 p, float2 a, float2 b) {
-    float2 ba = b - a;
-    float2 pa = p - a;
-    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-    return length(pa - h * ba);
-}
 float HexagonSDF(float2 p, float r) {
     const float3 k = float3(-0.866025404, 0.5, 0.577350269);
     p = abs(p);
@@ -188,14 +185,16 @@ float TriangleSDF(float2 p, float2 p0, float2 p1, float2 p2) {
     float2 v0 = p - p0;
     float2 v1 = p - p1;
     float2 v2 = p - p2;
-    float2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
-    float2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
-    float2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+    // Two corners can land on each other, which leaves their edge with no length.
+    float2 pq0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1e-12), 0.0, 1.0);
+    float2 pq1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1e-12), 0.0, 1.0);
+    float2 pq2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1e-12), 0.0, 1.0);
     float s = sign(e0.x * e2.y - e0.y * e2.x);
     float2 d = min(min(float2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
                        float2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
                        float2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
-    return -sqrt(d.x) * sign(d.y);
+    // A triangle with no area has no inside, so a side of exactly 0 counts as outside.
+    return d.y > 0.0 ? -sqrt(d.x) : sqrt(d.x);
 }
 // Closest point on the ellipse with radii r to q, both already folded into the frame the solve
 // wants: q in the first quadrant, the major axis on x, and the larger radius normalised to 1.
@@ -380,53 +379,17 @@ float4 Unpack11x4(inout float4 m) {
     m = hi;
     return lo;
 }
-// Stroked path segment from (0, 0) to (len, 0) with half thickness r. Each end is round
-// (arc, also used for round joins), butt (sharp face at the endpoint), square (sharp face
-// pushed out by r), open (the slab runs on so quad geometry can shape a miter tip), cut by
-// a bevel plane through the joint, or a miter clipped flat by that plane moved out to the
-// miter limit. data.x packs the two end modes in base 8, then the limit in quarter steps past
-// 1; data.y and data.z are the planes' directions as angles in the local frame.
-float StrokeSDF(float2 p, float len, float r, float4 data) {
-    float m = floor(data.x + 0.5);
-    float modeA = DecodeDigit(m, 8.0);
-    float modeB = DecodeDigit(m, 8.0);
-    float limit = 1.0 + m * 0.25;
-    float ay = abs(p.y);
-    float xa = -p.x;
-    float xb = p.x - len;
-    // Excess past each end's face. Open and bevel ends never activate.
-    float ea = modeA >= 2.5 ? -1e6 : (modeA >= 1.5 ? xa - r : xa);
-    float eb = modeB >= 2.5 ? -1e6 : (modeB >= 1.5 ? xb - r : xb);
-    float e = max(ea, eb);
-    float mode = ea > eb ? modeA : modeB;
-    float d;
-    if (mode < 0.5) {
-        // Round: distance to the spine clamped at the end.
-        d = length(float2(max(e, 0.0), ay)) - r;
-    } else {
-        // Sharp: exact box corner. Interior still resolves to the plain slab.
-        float2 q = float2(e, ay - r);
-        d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
-    }
-    if (modeA >= 3.5) {
-        float2 dir;
-        sincos(data.y, dir.y, dir.x);
-        d = max(d, dot(p, dir) - r * (modeA >= 4.5 ? limit : abs(dir.y)));
-    }
-    if (modeB >= 3.5) {
-        float2 dir;
-        sincos(data.z, dir.y, dir.x);
-        d = max(d, dot(p - float2(len, 0.0), dir) - r * (modeB >= 4.5 ? limit : abs(dir.y)));
-    }
-    return d;
-}
-
 // Stroked path segment whose half width runs from rA at (0, 0) to rB at (len, 0). The sides
 // are the two end circles' outer tangents, which is what keeps the edge continuous through a
 // joint: neighbouring segments meet at the same width there, so their walls meet at the same
-// point. End modes work the same as in StrokeSDF. With rA == rB this reduces to that capsule,
-// which is why the caller only reaches for it when the two differ.
-float StrokeConeSDF(float2 p, float len, float rA, float rB, float4 data) {
+// point. With rA == rB it is a plain capsule.
+//
+// Each end is round (arc, also used for round joins), butt (sharp face at the endpoint), square
+// (sharp face pushed out by the half width), open (the slab runs on so quad geometry can shape a
+// miter tip), cut by a bevel plane through the joint, or a miter clipped flat by that plane moved
+// out to the miter limit. data.x packs the two end modes in base 8, then the limit in quarter
+// steps past 1; data.y and data.z are the planes' directions as angles in the local frame.
+float StrokeSDF(float2 p, float len, float rA, float rB, float4 data) {
     float m = floor(data.x + 0.5);
     float modeA = DecodeDigit(m, 8.0);
     float modeB = DecodeDigit(m, 8.0);
@@ -457,8 +420,7 @@ float StrokeConeSDF(float2 p, float len, float rA, float rB, float4 data) {
         if (mode < 0.5) {
             // Where the wall runs out, the nearest thing is that end's circle - unless the end is
             // open or bevelled, which both say there is nothing there to be near: the wall carries
-            // on and the quad shapes the miter tip out of it, exactly as the capsule's own open end
-            // does by clamping its excess to zero.
+            // on and the quad shapes the miter tip out of it.
             if (k < 0.0 && modeA < 2.5) d = length(p) - rA;
             else if (k > a * len && modeB < 2.5) d = length(p - float2(len, 0.0)) - rB;
             else d = side;
@@ -481,10 +443,10 @@ float StrokeConeSDF(float2 p, float len, float rA, float rB, float4 data) {
     return d;
 }
 
-// StrokeConeSDF with both ends round and nothing to cut them, which is all a tapered line needs.
-// Written out on its own so the versions without paths leave the end modes out.
+// StrokeSDF with both ends round and nothing to cut them, which is all a line needs. Written out
+// on its own so the versions without paths leave the end modes out.
 float TaperSDF(float2 p, float len, float rA, float rB) {
-    float b = (rA - rB) / len;
+    float b = (rA - rB) / max(len, 1e-6);
     float d;
     if (abs(b) >= 1.0) {
         d = length(p - (rA >= rB ? float2(0.0, 0.0) : float2(len, 0.0))) - max(rA, rB);
@@ -529,32 +491,24 @@ float JointUnion(float own, float2 q, float2 joint, float angle, float into, flo
     return mode > 3.5 ? max(d, along - rJ * (mode > 4.5 ? limit : abs(dir.y))) : d;
 }
 
-// Signed distance along the contour to the nearest dash edge, negative inside a dash.
-// data.x is the period in world units; data.y packs the dash fraction and the phase as two
-// 11 bit values, both period-relative so the quantization stays subpixel. A dash's center
-// sits at u = phase * period. The wrap seam lands mid gap where both sides agree, and a
-// frac that lands exactly on 1.0 is absorbed by the abs symmetry.
+// Signed distance along the contour to the nearest dash edge, negative inside a dash. u counts
+// from the middle of a dash, and data is the period in world units and the fraction of it a dash
+// covers. The wrap seam lands mid gap where both sides agree, and a fraction of exactly 1 is
+// absorbed by the abs symmetry.
 float DashDistance(float u, float2 data) {
-    float m = data.y;
-    float ph = Unpack11(m) / 2047.0;
-    float fr = m / 2047.0;
-    float t = frac(u / data.x - ph + 0.5) - 0.5;
-    return (abs(t) - fr * 0.5) * data.x;
+    float t = frac(u / data.x + 0.5) - 0.5;
+    return (abs(t) - data.y * 0.5) * data.x;
 }
 
-// Signed pattern distance to the nearest dash edge, plus the contour positions of the two
-// edges bounding the pixel's dash or gap, so the caller can measure to both edges' real
-// geometry: near a corner they sit on different zones, and using only the nearest one
-// would jump where the pattern midpoint flips between them. How long one dash runs comes
-// along in w, since it is already unpacked here and a round cap's own end needs it.
-float4 DashEdges(float u, float2 data) {
-    float m = data.y;
-    float ph = Unpack11(m) / 2047.0;
-    float h = m / 2047.0 * 0.5;
-    float t = frac(u / data.x - ph + 0.5) - 0.5;
+// DashDistance, plus the contour positions of the two edges bounding the pixel's dash or gap, so
+// the caller can measure to both edges' real geometry: near a corner they sit on different
+// zones, and using only the nearest one would jump where the pattern midpoint flips between them.
+float3 DashEdges(float u, float2 data) {
+    float h = data.y * 0.5;
+    float t = frac(u / data.x + 0.5) - 0.5;
     float db = min(frac(t - h), frac(t + h));
     float da = min(frac(h - t), frac(-h - t));
-    return float4((abs(t) - h) * data.x, u - db * data.x, u + da * data.x, 2.0 * h * data.x);
+    return float3((abs(t) - h) * data.x, u - db * data.x, u + da * data.x);
 }
 
 // A square corner at the origin, inside where x and y are both negative, cut straight across c
@@ -696,19 +650,10 @@ float4 ToRgb(float4 c, float space) {
 // that frame's own length, |b - a|, which the caller already needs for the gradient scale,
 // so it is passed in rather than rooted a second time here.
 float2 Rotate(float2 a, float2 b, float2 c, float mag) {
-    float ux = b.x - a.x;
-    float uy = b.y - a.y;
-    float vx = -c.x + a.x;
-    float vy = c.y - a.y;
-
-    // One return rather than an early one, which the translator would wrap in a loop.
-    float2 r = c;
-    if (mag != 0) {
-        ux /= mag;
-        uy /= mag;
-        r = float2(ux * vx - uy * vy, uy * vx + ux * vy);
-    }
-    return r;
+    // Two points on top of each other name no direction, so the frame falls back to +x.
+    float2 u = mag > 1e-6 ? (b - a) / mag : float2(1.0, 0.0);
+    float2 v = float2(a.x - c.x, c.y - a.y);
+    return float2(u.x * v.x - u.y * v.y, u.y * v.x + u.x * v.y);
 }
 
 // Folds a negative x back around too. Spelled with floor rather than HLSL's %, which lowers to
@@ -717,20 +662,18 @@ float Mod(float x, float m) {
     return x - m * floor(x / m);
 }
 
-// Smooths the wrap seam of a periodic gradient by pulling values within half a
-// band of the seam toward 0.5, the box-filtered average of both sides, since
-// color is linear in the gradient value. When the band covers the whole period
-// (near a conical origin) everything collapses to 0.5 instead of biasing to 0.
+// The mean of a sawtooth over a window size wide around x, which is what antialiases the seam
+// where it drops from 1 back to 0: color is linear in the gradient value, so the value's mean is
+// the color's. A window that covers the whole period (near a conical origin) comes out at 0.5.
 float SmoothWrapDiscontinuity(float x, float size) {
-    float h = max(0.5 * saturate(size), 1e-6);
+    float w = clamp(size, 1e-6, 1.0);
     float v = frac(x);
-    float hi = saturate((v - (1.0 - h)) / h);
-    float lo = saturate((h - v) / h);
-    return lerp(v, 0.5, max(hi, lo));
+    return v - saturate((v - 1.0) / w + 0.5) + saturate(0.5 - v / w);
 }
 
 float RemapOffset(float x, float2 offset) {
-    return (x - offset.x) / ((1.0 - offset.y) - offset.x);
+    // Offsets that meet or cross leave no room between them, which makes a hard step.
+    return (x - offset.x) / max((1.0 - offset.y) - offset.x, 1e-6);
 }
 
 float SawtoothWave(float x) {
@@ -740,7 +683,7 @@ float TriangularWave(float w) {
     return abs(Mod(w + 1.0, 2.0) - 1.0);
 }
 float SineWave(float w) {
-    return sin(w * 3.14159265 - 1.5) * 0.5 + 0.5;
+    return 0.5 - 0.5 * cos(w * 3.14159265);
 }
 
 // Every gradient below is a fraction of the frame a → b, so each takes that frame's length
@@ -810,70 +753,76 @@ float Gradient(float2 type, float4 posAB, float2 c, float d, float aaSize, float
         // measures against, so it is rooted once for all of them. The rotation is only the six
         // angular gradients' business, so only they pay for it, and it reuses that same length
         // instead of rooting the same vector a second time.
-        float gl = length(posAB.zw - posAB.xy);
+        float gl = max(length(posAB.zw - posAB.xy), 1e-6);
         float2 rc = type.x >= 3.5 && type.x < 9.5 ? Rotate(posAB.xy, posAB.zw, c, gl) : c;
 
         float grad;
-        bool shapeWrap = false;
-        float wrapSize = 0.0;
+        // A sawtooth only has a seam where the value passes a whole number. The gradients that
+        // mirror touch 0 without passing it, and the angular ones never leave a single period,
+        // so repeating those changes nothing.
+        bool seam = true;
+        bool repeats = true;
         if (type.x < 1.5) {
             grad = RadialGradient(posAB.xy, c, gl);
+            seam = grad > 0.5;
             tAa = aaSize / gl;
         } else if (type.x < 2.5) {
             grad = LinearGradient(posAB.xy, posAB.zw, c, gl);
             tAa = aaSize / gl;
         } else if (type.x < 3.5) {
             grad = BilinearGradient(posAB.xy, posAB.zw, c, gl);
+            seam = grad > 0.5;
             tAa = aaSize / gl;
         } else if (type.x < 4.5) {
             grad = ConicalGradient(rc);
+            repeats = false;
             tAa = aaSize / (3.14159265 * max(length(posAB.xy - c.xy), 1e-6));
         } else if (type.x < 5.5) {
             grad = ConicalAsymGradient(rc);
             tAa = aaSize / (6.283185307179586 * max(length(posAB.xy - c.xy), 1e-6));
             wrapF = 1.0;
-            shapeWrap = true;
-            wrapSize = aaSize / (6.283185307179586 * length(posAB.xy - c.xy));
+            repeats = false;
         } else if (type.x < 6.5) {
             grad = SquareGradient(rc, gl);
+            seam = grad > 0.5;
             tAa = aaSize / gl;
         } else if (type.x < 7.5) {
             grad = CrossGradient(rc, gl);
+            seam = grad > 0.5;
             tAa = aaSize / gl;
         } else if (type.x < 9.5) {
             grad = SpiralGradient(rc, gl, type.x < 8.5 ? 1.0 : -1.0);
             tAa = aaSize * SpiralGradientSize(posAB.xy, c, gl);
             wrapF = 1.0;
-            shapeWrap = true;
-            wrapSize = tAa;
+            repeats = false;
         } else if (type.x < 10.5) {
             grad = ShapeGradient(posAB.x, posAB.y, d);
             tAa = aaSize / max(abs(posAB.y - posAB.x), 1e-6);
         }
-        // The two gradients that wrap on their own, smoothed in one place.
-        if (shapeWrap && !pal && !rampd) {
-            grad = SmoothWrapDiscontinuity(grad, wrapSize);
+        bool sawtooth = type.y >= 0.5 && type.y < 1.5 && repeats;
+        if (sawtooth) {
+            grad = SawtoothWave(grad);
+            wrapF = seam ? 1.0 : 0.0;
+        }
+        // Every seam gets smoothed here, the ones a sawtooth makes and the ones the angular
+        // gradients come with.
+        if (wrapF > 0.5 && !pal && !rampd) {
+            grad = SmoothWrapDiscontinuity(grad, tAa);
         }
 
-        if (type.y < 0.5) {
-        } else if (type.y < 1.5) {
-            grad = SawtoothWave(grad);
-            wrapF = 1.0;
-            if (!pal && !rampd) {
-                grad = SmoothWrapDiscontinuity(grad, aaSize / gl);
-            }
+        if (type.y < 1.5) {
         } else if (type.y < 2.5) {
             grad = TriangularWave(grad);
             wrapF = 0.0;
         } else if (type.y < 3.5) {
             // Chain rule before the wave replaces the value: where the sine flattens, the
             // value moves slowly through a stop and the filter rightly narrows.
-            tAa *= abs(cos(grad * 3.14159265 - 1.5)) * 1.5707963268;
+            tAa *= abs(sin(grad * 3.14159265)) * 1.5707963268;
             grad = SineWave(grad);
             wrapF = 0.0;
         }
         grad = RemapOffset(grad, offset);
-        tAa /= max(abs((1.0 - offset.y) - offset.x), 1e-6);
+        tAa /= max((1.0 - offset.y) - offset.x, 1e-6);
         if (offset.x != 0.0 || offset.y != 0.0) {
             wrapF = 0.0;
         }
@@ -1176,9 +1125,9 @@ PixelInput SpriteVertexShader(VertexInput v) {
 }
 
 // SDF values are true distances in world units, so the AA band only needs the
-// world-space footprint of one pixel. The footprint comes from derivatives of the
-// interpolated world position (exact per-triangle constants under affine views,
-// smooth and perspective-correct otherwise), never from derivatives of the SDF
+// world-space footprint of one pixel. Under an affine view that's the same everywhere, so it
+// comes in as pixel_footprint. Under a perspective one it comes from derivatives
+// of the interpolated world position, never from derivatives of the SDF
 // alone, whose finite differences misfire in quads that straddle corner creases.
 // The screen-space SDF gradient picks the width within the footprint's singular
 // value range: direction-correct under anisotropy, and under uniform scale the
@@ -1439,7 +1388,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
 
     float2 jx = ddx(p.Pos);
     float2 jy = ddy(p.Pos);
-    float2 footprint = PixelFootprint(jx, jy);
+    float2 footprint = pixel_footprint;
+    if (footprint.y <= 0.0) footprint = PixelFootprint(jx, jy);
 
     // Each clip's distance in its own antialiasing widths; the pixel is as far out as the
     // furthest clip puts it.
@@ -1504,8 +1454,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     }
 
     // Dash state. Strokes are cut into dashes through the SDF itself, from dashU along the
-    // contour, dashV across it, and dashData, the (period, packed fraction and phase) pair
-    // from the shape's spare channels. Closed outlines instead mask their border band with
+    // contour, dashV across it, and dashData, the (period, fraction) pair from the shape's
+    // spare channels. Closed outlines instead mask their border band with
     // dashCut, the world distance to the nearest dash edge. The defaults keep the flattened
     // out dash arithmetic finite when a shape isn't dashed.
     float2 q = p.TexCoord.xy;
@@ -1517,7 +1467,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     float2 dashData = float2(1.0, 0.0);
     bool dashStroke = false;
     // A dashed outline's piece and a dashed path's half segment share the walk around their
-    // corner, below the shapes; see PieceSpine for the frame they set up here.
+    // corner, below the shapes; see PieceEdge for the frame they set up here.
     bool piece = false;
     bool piecePath = false;
     float2 pq = q;
@@ -1530,7 +1480,6 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     float pBand = 0.0;
     float4 pFar = float4(1e30, 0.0, 0.0, 1.0);
     float4 pRadius = float4(0.0, 0.0, 1.0, 1.0);
-    bool pLeaving = false;
     float pCorner = -1e6;
 
     // A glyph is coverage rather than a distance field, so it stands where a shape's SDF would
@@ -1651,17 +1600,12 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     } else if (shape < 1.5) {
         d = RoundBoxSDF(q, float2(sdfSize, p.Meta1.w), p.Meta2);
     } else if (shape < 2.5) {
-        // Meta2.z is the far end's half width. Equal to sdfSize the line is a capsule, which is
-        // the rounding slot's own job, so that stays exactly the shape it always was; different
-        // and the two end circles' hull takes over, and the radius is already inside the field.
-        if (p.Meta2.z == sdfSize) {
-            d = SegmentSDF(q, float2(0.0, 0.0), float2(p.Meta1.w, 0.0));
-        } else {
-            d = TaperSDF(q, p.Meta1.w, sdfSize, p.Meta2.z);
-            rounded = 0.0;
-        }
+        // Meta2.z is the far end's half width, and both are already inside the field, so the
+        // rounding slot has nothing to take off.
+        d = TaperSDF(q, p.Meta1.w, sdfSize, p.Meta2.z);
+        rounded = 0.0;
         if (dashType >= 0.5) {
-            dashU = q.x;
+            dashU = q.x + p.Meta2.w;
             dashV = q.y;
             dashR = sdfSize;
             dashData = p.Meta2.xy;
@@ -1687,7 +1631,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             // around where the quadrant runs backwards. The pattern runs on the band's centerline,
             // which falls behind the outline by half the band per radian turned, and the cubic's
             // own slope against the outline's speed is the 1 / period that takes into periods.
-            // The rounding slot carries the fraction and phase, since an ellipse has no rounding.
+            // The rounding slot carries the fraction, since an ellipse has no rounding.
             float2 radii = er * eScale;
             float2 cs = eNear / max(er, 1e-30);
             float t = atan2(cs.y, cs.x);
@@ -1699,7 +1643,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             float k = slope / speed;
             float v = c.x + t * (c.y + t * (c.z + t * c.w)) - rd * k * atan2(radii.x * cs.y, radii.y * cs.x);
             float dv = slope * (1.0 - rd * ab2 / (speed * speed * speed));
-            float4 de = DashEdges(v, float2(1.0, rounded));
+            float3 de = DashEdges(v, float2(1.0, rounded));
             rounded = 0.0;
             if (dashType >= 1.5) {
                 // Round caps are the capsule around the centerline, as on a piece. Each cap's
@@ -1722,7 +1666,9 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     } else if (shape < 7.5) {
         d = ArcSDF(q, p.Meta2.xy, sdfSize, p.Meta2.z);
         if (dashType >= 0.5) {
-            dashU = (atan2(q.x, q.y) + atan2(p.Meta2.x, p.Meta2.y)) * sdfSize;
+            // The rounding slot carries where the pattern starts, here and on a ring.
+            dashU = (atan2(q.x, q.y) + atan2(p.Meta2.x, p.Meta2.y)) * sdfSize + rounded;
+            rounded = 0.0;
             dashV = length(q) - sdfSize;
             dashR = p.Meta2.z;
             dashData = float2(p.Meta1.w, p.Meta2.w);
@@ -1731,7 +1677,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
     } else if (shape < 8.5) {
         d = RingSDF(q, p.Meta2.xy, sdfSize, p.Meta2.z);
         if (dashType >= 0.5) {
-            dashU = (atan2(q.x, q.y) + atan2(p.Meta2.y, p.Meta2.x)) * sdfSize;
+            dashU = (atan2(q.x, q.y) + atan2(p.Meta2.y, p.Meta2.x)) * sdfSize + rounded;
+            rounded = 0.0;
             dashV = length(q) - sdfSize;
             dashR = p.Meta2.z;
             dashData = float2(p.Meta1.w, p.Meta2.w);
@@ -1742,7 +1689,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
         if (useDash) {
             // One piece of a dashed outline. Meta2 is the turn, the outline's own corner radius,
             // the radius the pattern turns on, and the pattern position where its fan starts. The
-            // pattern itself rides in the two size slots, which a piece has no use for. A
+            // pattern's period and fraction ride in the two size slots, which a piece has no use for. A
             // chamfer's square corner cut by less than its pattern circle arrives with the cut as
             // a negative radius.
             pTau = p.Meta2.x;
@@ -1772,7 +1719,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             // the origin, x running into the segment and y on the outer side of the turn. The
             // half that leaves the joint carries a negative length. The walk reads every half as
             // the one arriving at its joint, which for the leaving half mirrors it across the
-            // bisector, and turns the pattern around instead. Meta2.x is the two ends' turns as
+            // bisector. The pattern is the same read backwards, so there it only has to count
+            // from the fan's other end. Meta2.x is the two ends' turns as
             // 11 bit codes over [0, pi], this end's above, and Meta2.y packs the end mode, which
             // side the far circle sits on, both circles as 7 bit codes over [0, 2r], and the
             // miter limit as StrokeSDF reads it. Then
@@ -1787,7 +1735,7 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             float farSide = DecodeDigit(m, 2.0);
             float codeOwn = DecodeDigit(m, 128.0);
             float codeFar = DecodeDigit(m, 128.0);
-            pLeaving = pathLen < 0.0;
+            bool leaving = pathLen < 0.0;
             pathLen = abs(pathLen);
             sincos(pTau * 0.5, pH.y, pH.x);
             pN2 = float2(pH.x * pH.x - pH.y * pH.y, 2.0 * pH.x * pH.y);
@@ -1801,12 +1749,15 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             pFar = float4(pathLen + pPiv.y - frFar * hf.y / max(hf.x, 1e-4), frFar, tauFar, farSide > 0.5 ? -1.0 : 1.0);
             float slope = (sd.z - sdfSize) / max(pFar.x, 1e-4);
             pRadius = float4(sdfSize, sd.z, max(pFar.x, 1e-4), abs(slope) < 1.0 ? rsqrt(1.0 - slope * slope) : 1.0);
-            dashData = float2(sd.w, rounded);
+            float fr = rounded;
+            float ph = Unpack11(fr) / 2047.0;
+            dashData = float2(sd.w, fr / 2047.0);
+            pU0 = leaving ? ph * sd.w - pTau * pRc : -ph * sd.w;
             // Miter and bevel tips reach past the joint disc. A butt cut runs straight on into
             // the tip, the way an outline's does, while a round dash is held to the disc until
             // it covers the joint; see CornerHold.
             if (pTau > 1e-4 && q.x < 0.0 && !butt) {
-                pCorner = CornerHold(q, 0.0, sdfSize, pH.x, DashDistance(0.0, dashData));
+                pCorner = CornerHold(q, 0.0, sdfSize, pH.x, DashDistance(pU0, dashData));
             }
             // The far end runs on open, since this half never reaches it, and a bevel or a
             // clipped miter cuts square across the bisector.
@@ -1815,12 +1766,8 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             piece = true;
             piecePath = true;
         }
-        // Solid paths carry the far end's half width in Meta2.w so a stroke can taper. It
-        // equals sdfSize on a uniform path, which takes the plain capsule and keeps those
-        // pixels exactly as they were.
-        d = sd.w == sdfSize
-            ? StrokeSDF(q, pathLen, sdfSize, sd)
-            : StrokeConeSDF(q, pathLen, sdfSize, sd.w, sd);
+        // Solid paths carry the far end's half width in Meta2.w so a stroke can taper.
+        d = StrokeSDF(q, pathLen, sdfSize, sd.w, sd);
         // A solid segment beside a joint whose slabs overlap carries its neighbors' lengths in
         // the rounding slot, the start's code below the end's, with a flag above the end's
         // that says the start has one (see JointCodes). Each is 11 bits over the
@@ -1882,11 +1829,9 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
         } else {
             v = atan2(w.y, w.x) * max(pRc, 0.0);
         }
-        float4 de = DashEdges(pU0 + (pLeaving ? arc - v : v), dashData);
+        float3 de = DashEdges(pU0 + v, dashData);
         float v1 = de.y - pU0;
         float v2 = de.z - pU0;
-        v1 = pLeaving ? arc - v1 : v1;
-        v2 = pLeaving ? arc - v2 : v2;
         float2 n1, n2;
         float2 e1 = PieceEdge(v1, arc, pRc, pPiv, pN2, pFar, n1);
         float2 e2 = PieceEdge(v2, arc, pRc, pPiv, pN2, pFar, n2);
@@ -1903,11 +1848,9 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
                 // hold a dash that reaches it all the same, so that run's capsule counts too.
                 float vo = before ? arc + dot(w, t2) : w.y;
                 float lo = before ? abs(dot(w, pN2) - pRc) : abs(w.x - pRc);
-                float4 eo = DashEdges(pU0 + (pLeaving ? arc - vo : vo), dashData);
+                float3 eo = DashEdges(pU0 + vo, dashData);
                 float o1 = eo.y - pU0;
                 float o2 = eo.z - pU0;
-                o1 = pLeaving ? arc - o1 : o1;
-                o2 = pLeaving ? arc - o2 : o2;
                 float co = eo.x < 0.0 ? lo - PieceRadius(vo, pRadius)
                                       : min(length(pq - PieceEdge(o1, arc, pRc, pPiv, pN2, pFar, n1)) - PieceRadius(o1, pRadius),
                                             length(pq - PieceEdge(o2, arc, pRc, pPiv, pN2, pFar, n2)) - PieceRadius(o2, pRadius));
