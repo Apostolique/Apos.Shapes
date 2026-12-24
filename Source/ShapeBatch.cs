@@ -266,6 +266,18 @@ namespace Apos.Shapes {
         public AAStyle AAStyle { get; set; } = AAStyle.Outside;
 
         /// <summary>
+        /// Every feature this batch has drawn with so far, so you don't have to guess what to warm
+        /// up. Print it after playing through your game, and pass what it says to the constructor
+        /// or to <see cref="Warmup"/>.
+        /// </summary>
+        /// <remarks>
+        /// It only grows, and it updates when shapes reach the screen, so read it after
+        /// <see cref="End"/>. A warmup doesn't count. Stays at <see cref="ShapeFeatures.None"/>
+        /// with a replacement shader that has no versions to pick from.
+        /// </remarks>
+        public ShapeFeatures UsedFeatures { get; private set; }
+
+        /// <summary>
         /// Starts a batch. Draw calls only work between this and <see cref="End"/>.
         /// The view matrix is where a camera goes, and shapes stay crisp under it because they are
         /// rasterized at the size they end up on screen rather than scaled up.
@@ -4367,6 +4379,7 @@ namespace Apos.Shapes {
                 _stretches[count++] = new Stretch { Start = q, Features = f };
                 all |= f;
             }
+            if (_warmupFeatures == 0) UsedFeatures |= (ShapeFeatures)all;
             int whole = PickTechnique(all);
             if (count == 1 || whole <= 0 || _warmupFeatures != 0) {
                 DrawRange(texture, whole, firstIndex, indexCount);

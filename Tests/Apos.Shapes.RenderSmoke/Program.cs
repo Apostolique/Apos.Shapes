@@ -2,6 +2,7 @@ using System.Text;
 using Apos.Shapes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoGame.Extended;
 
 // Draws SVGs that used to draw nothing or streak, one pixel per document unit, and layers, and
 // checks pixels.
@@ -45,6 +46,7 @@ internal sealed class SmokeGame : Game {
         MaskCutsWhatFollows();
         LayersKeepTheTarget(RenderTargetUsage.PreserveContents);
         LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
+        UsedFeaturesNamesWhatDrew();
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -235,6 +237,37 @@ internal sealed class SmokeGame : Game {
             batch.PopLayer();
         }, batch => batch.FillRectangle(new Vector2(10, 10), new Vector2(20, 20), Color.Red));
         Check(IsRed(Get(px, Height, 20, 20)) && IsBlack(Get(px, Height, 5, 95)) && Get(px, Height, 70, 50).G > 100, $"layers keep what's in a {usage} target");
+    }
+
+    private void UsedFeaturesNamesWhatDrew() {
+        using var batch = new ShapeBatch(GraphicsDevice, ShapeFeatures.Dashes);
+        var fade = new Gradient(new Vector2(0, 0), Color.Red, new Vector2(50, 0), Color.Blue);
+        var palette = new Gradient(new Vector2(0, 0), new Vector2(50, 0), new Palette(new Vector3(0.5f), new Vector3(0.5f), new Vector3(1f), new Vector3(0f, 0.33f, 0.67f)));
+        Check(batch.UsedFeatures == ShapeFeatures.None, $"a warmup isn't a used feature ({batch.UsedFeatures})");
+
+        ShapeFeatures expected = ShapeFeatures.None;
+        void Uses(string name, ShapeFeatures added, Action draw) {
+            batch.Begin();
+            draw();
+            batch.End();
+            expected |= added;
+            Check(batch.UsedFeatures == expected, $"{name}: used features are {expected} ({batch.UsedFeatures})");
+        }
+        Uses("circle", ShapeFeatures.None, () => batch.FillCircle(new Vector2(50, 50), 20, Color.Red));
+        Uses("clip", ShapeFeatures.Clips, () => {
+            batch.PushClip(new RectangleF(10, 10, 50, 50));
+            batch.FillCircle(new Vector2(50, 50), 20, Color.Red);
+            batch.PopClip();
+        });
+        Uses("ellipse in a layer", ShapeFeatures.EllipsesAndPaths, () => {
+            batch.PushLayer(0.5f);
+            batch.FillEllipse(new Vector2(50, 50), 20, 10, Color.Red);
+            batch.PopLayer();
+        });
+        Uses("gradient", ShapeFeatures.Gradients, () => batch.FillCircle(new Vector2(50, 50), 20, fade));
+        Uses("border gradient", ShapeFeatures.BorderGradients, () => batch.BorderCircle(new Vector2(50, 50), 20, fade, 2f));
+        Uses("palette", ShapeFeatures.Ramps, () => batch.FillCircle(new Vector2(50, 50), 20, palette));
+        Uses("dashes", ShapeFeatures.Dashes, () => batch.BorderCircle(new Vector2(50, 50), 20, Color.Red, 2f, dash: new DashStyle(4f, 4f)));
     }
 
     private Color[] Draw(RenderTargetUsage usage, Action<ShapeBatch> draw, Action<ShapeBatch>? before = null, BlendState? blend = null) {

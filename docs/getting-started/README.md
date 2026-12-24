@@ -57,7 +57,17 @@ The shader comes in smaller versions, each with some of the features in `ShapeFe
 _sb = new ShapeBatch(GraphicsDevice, ShapeFeatures.Text | ShapeFeatures.Gradients);
 ```
 
-That's one compile rather than two. `Warmup` takes the same features, for a version you only need later:
+That's one compile rather than two. You don't have to guess which features to name. `UsedFeatures` has everything the batch has drawn with so far, so you can play through your game and print it on the way out:
+
+```csharp
+protected override void OnExiting(object sender, ExitingEventArgs args) {
+    Console.WriteLine(_sb.UsedFeatures); // Gradients, Text
+
+    base.OnExiting(sender, args);
+}
+```
+
+`Warmup` takes the same features, for a version you only need later:
 
 ```csharp
 _sb.Warmup(ShapeFeatures.Text | ShapeFeatures.Dashes);
