@@ -1701,6 +1701,10 @@ float4 ShapePixel(PixelInput p, bool useDash, bool useFillGradient, bool useBord
             // side.
             bool cone = pTau > 0.0 && q.y >= 0.0 && q.x * pN2.y - q.y * pN2.x >= 0.0;
             d = p.Meta2.y < 0.0 ? CutCornerSDF(q, -p.Meta2.y) : cone ? length(q) - ro : max(q.x, dot(q, pN2)) - ro;
+            // A deep cut on a chamfer's next corner can be the nearest edge past the split. The
+            // rounding slot holds the distance to its line, far below zero when there's none.
+            d = max(d, rounded);
+            rounded = 0.0;
             piece = true;
             pPiv = -pH * ((p.Meta2.z - ro) / max(pH.x, 1e-4));
             pRc = p.Meta2.z - rd;

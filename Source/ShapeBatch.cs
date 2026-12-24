@@ -5125,6 +5125,7 @@ namespace Apos.Shapes {
             public float Cut; // How far back along both edges a square corner is cut straight across.
             public float PatternRadius;
             public float Start;
+            public Vector3 Beyond; // The line of an edge past the splits that can still be the nearest: its normal and offset.
         }
 
         // A dashed outline goes out as one piece per corner: the corner and the half of each edge
@@ -5138,10 +5139,11 @@ namespace Apos.Shapes {
         // listed from its outgoing split around to its incoming one. A corner can also be a square
         // one cut straight across, and can be handed the circle its pattern turns on; both stay
         // empty for everything but a chamfer. Returns false when the pattern comes out solid.
-        private bool EmitDashedOutline(Vector2 origin, float rotation, ReadOnlySpan<Vector2> vertices, ReadOnlySpan<float> radii, ReadOnlySpan<Vector2> splits, ReadOnlySpan<Vector2> inner, ReadOnlySpan<int> innerEnds, Gradient fill, Gradient border, float thickness, float aaOffset, float aaSize, DashStyle dash, ReadOnlySpan<float> cuts = default, ReadOnlySpan<float> patternRadii = default, bool startMidCorner = false) {
+        private bool EmitDashedOutline(Vector2 origin, float rotation, ReadOnlySpan<Vector2> vertices, ReadOnlySpan<float> radii, ReadOnlySpan<Vector2> splits, ReadOnlySpan<Vector2> inner, ReadOnlySpan<int> innerEnds, Gradient fill, Gradient border, float thickness, float aaOffset, float aaSize, DashStyle dash, ReadOnlySpan<float> cuts = default, ReadOnlySpan<float> patternRadii = default, ReadOnlySpan<Vector3> beyond = default, bool startMidCorner = false) {
             int n = vertices.Length;
             Span<OutlineCorner> corners = stackalloc OutlineCorner[n];
             float length = ResolveOutline(vertices, radii, cuts, patternRadii, splits, thickness, dash.Cap == DashCap.Round, corners, out float perimeter);
+            for (int k = 0; k < n; k++) corners[k].Beyond = beyond.IsEmpty ? _nothingBeyond : beyond[k];
             if (startMidCorner) {
                 // The pattern counts from the middle of the last corner's circle rather than from
                 // where it leaves it.
@@ -5180,6 +5182,7 @@ namespace Apos.Shapes {
                 Vector2 hole = HollowCorner(c, depth);
                 Vector2 s1 = splits[k == 0 ? n - 1 : k - 1];
                 Vector2 s2 = splits[k];
+                if (MathF.Max(BeyondDistance(c, hole), MathF.Max(BeyondDistance(c, s1 - c.N1 * depth), BeyondDistance(c, s2 - c.N2 * depth))) > -depth) continue;
                 int m = 0;
                 for (int i = 0; i < outerCounts[k]; i++) poly[m++] = outer[2 * k + i];
                 poly[m++] = s2 + c.N2 * aaOffset;
@@ -5321,7 +5324,10 @@ namespace Apos.Shapes {
         }
 
         // Mirrors the piece's distance in the shader.
-        private static float PieceDistance(in OutlineCorner c, Vector2 p) {
+        private static readonly Vector3 _nothingBeyond = new(0f, 0f, 1e6f);
+        private static float BeyondDistance(in OutlineCorner c, Vector2 p) => p.X * c.Beyond.X + p.Y * c.Beyond.Y - c.Beyond.Z;
+        private static float PieceDistance(in OutlineCorner c, Vector2 p) => MathF.Max(CornerDistance(c, p), BeyondDistance(c, p));
+        private static float CornerDistance(in OutlineCorner c, Vector2 p) {
             Vector2 q = p - c.Fillet;
             float x = Vector2.Dot(q, c.N1);
             float y = c.N1.X * q.Y - c.N1.Y * q.X;
@@ -5402,6 +5408,7 @@ namespace Apos.Shapes {
             Vector2 w = origin + new Vector2(p.X * cos - p.Y * sin, p.X * sin + p.Y * cos);
             Vector2 q = p - c.Fillet;
             template.CopyTo(ref dst, w, new Vector2(Vector2.Dot(q, c.N1), c.N1.X * q.Y - c.N1.Y * q.X));
+            dst.TextureCoordinate.Z = BeyondDistance(c, p);
         }
 
         // A chamfer splits the way its distance does: into quadrants through the center, and each
@@ -5432,6 +5439,7 @@ namespace Apos.Shapes {
             Span<float> radii = stackalloc float[8];
             Span<float> cornerCuts = stackalloc float[8];
             Span<float> patternRadii = stackalloc float[8];
+            Span<Vector3> beyond = stackalloc Vector3[8];
             Span<Vector2> inner = stackalloc Vector2[16];
             Span<int> innerEnds = stackalloc int[8];
             // The same handover from the other side: two cut corners whose side between them runs
@@ -5443,6 +5451,11 @@ namespace Apos.Shapes {
                 int q1 = (q + 1) & 3;
                 float side = 2f * (q % 2 == 0 ? half.Y : half.X) - cuts[q] - cuts[q1];
                 merged[q] = cuts[q] > split && cuts[q1] > split && side * 0.70710678f < split;
+            }
+            // The line each corner's cut runs along.
+            Span<Vector3> diagonals = stackalloc Vector3[4];
+            for (int q = 0; q < 4; q++) {
+                diagonals[q] = new Vector3(q < 2 ? 1f : -1f, q is 1 or 2 ? 1f : -1f, half.X + half.Y - cuts[q]) * 0.70710678f;
             }
             int n = 0;
             int m = 0;
@@ -5457,12 +5470,15 @@ namespace Apos.Shapes {
                 Vector2 meet = wide ? new Vector2(MathF.Sign(corner.X) * (half.X - half.Y), 0f) : new Vector2(0f, MathF.Sign(corner.Y) * (half.Y - half.X));
                 bool meetOnOut = (q % 2 == 0) == wide;
                 float c = cuts[q];
+                int qPrev = (q + 3) & 3;
+                int qNext = (q + 1) & 3;
                 if (c > split) {
                     Vector2 a = corner - tIn * c;
                     Vector2 b = corner + tOut * c;
                     // The diagonal's own corner where it starts, unless the corner before took it
                     // in. Its piece closes on the inner points from its split around to sOut's.
-                    if (!merged[(q + 3) & 3]) {
+                    if (!merged[qPrev]) {
+                        beyond[n] = diagonals[qPrev];
                         outline[n] = a;
                         splits[n] = (a + b) * 0.5f;
                         cornerCuts[n] = 0f;
@@ -5479,6 +5495,7 @@ namespace Apos.Shapes {
                         n++;
                     }
                     if (!merged[q]) {
+                        beyond[n] = diagonals[qNext];
                         outline[n] = b;
                         splits[n] = sOut;
                         cornerCuts[n] = 0f;
@@ -5497,7 +5514,7 @@ namespace Apos.Shapes {
                         // that diagonal's split. Its piece is the two pieces either side of sOut
                         // made one, so it closes on the next diagonal's inner points and then
                         // this one's.
-                        int q1 = (q + 1) & 3;
+                        int q1 = qNext;
                         Vector2 tOut1 = -tIn;
                         Vector2 corner1 = (tOut - tOut1) * half;
                         Vector2 a1 = corner1 - tOut * cuts[q1];
@@ -5505,6 +5522,7 @@ namespace Apos.Shapes {
                         float side = Vector2.Distance(b, a1);
                         outline[n] = (b + a1) * 0.5f + tIn * (side * 0.5f);
                         splits[n] = (a1 + b1) * 0.5f;
+                        beyond[n] = _nothingBeyond;
                         cornerCuts[n] = side * 0.70710678f;
                         patternRadii[n] = rpSquare;
                         Vector2 meet1 = wide ? new Vector2(MathF.Sign(corner1.X) * (half.X - half.Y), 0f) : new Vector2(0f, MathF.Sign(corner1.Y) * (half.Y - half.X));
@@ -5522,6 +5540,10 @@ namespace Apos.Shapes {
                     innerEnds[n] = m;
                     n++;
                 } else {
+                    // Of the two corners beside this one, the cut that comes closest to the
+                    // middle of the side between them.
+                    (float sideIn, float sideOut) = q % 2 == 0 ? (half.X, half.Y) : (half.Y, half.X);
+                    beyond[n] = cuts[qPrev] - sideIn > cuts[qNext] - sideOut ? diagonals[qPrev] : diagonals[qNext];
                     outline[n] = corner;
                     splits[n] = sOut;
                     cornerCuts[n] = c;
@@ -5535,7 +5557,7 @@ namespace Apos.Shapes {
             radii[..n].Clear();
             // The pattern counts from where it leaves the top left corner's circle onto the top side.
             // Once that side is merged away, the same place is the middle of the merged corner's.
-            return EmitDashedOutline(center, rotation, outline[..n], radii[..n], splits[..n], inner[..m], innerEnds[..n], fill, border, thickness, aaOffset, aaSize, dash, cornerCuts[..n], patternRadii[..n], merged[3]);
+            return EmitDashedOutline(center, rotation, outline[..n], radii[..n], splits[..n], inner[..m], innerEnds[..n], fill, border, thickness, aaOffset, aaSize, dash, cornerCuts[..n], patternRadii[..n], beyond[..n], merged[3]);
         }
 
         // A dashed ellipse keeps the shader's own distance, which is exact, and goes out in pieces

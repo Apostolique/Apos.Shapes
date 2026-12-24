@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Long dashes, like the ones in a progress ring, no longer move in small steps.
 - `RepeatStyle.Sine` gradients reach their second color at the second point instead of a bit before it.
 - `RepeatStyle.Sawtooth` no longer draws stray lines through conical, bilinear and cross gradients.
+- Dashed chamfers keep their border's thickness next to a deep cut.
 - Very thin triangles are antialiased.
 - Shapes far from the world's origin have cleaner edges when zoomed in.
 
