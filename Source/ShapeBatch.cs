@@ -4463,7 +4463,8 @@ namespace Apos.Shapes {
         // The technique for a stretch that uses these features, by index, or -1 for a
         // replacement shader. One that hasn't drawn yet would stall on its first compile, so
         // while some technique that has drawn covers them, that one stands in instead. A warmup
-        // asks for exactly what it names, since compiling that is the point of it. A replacement
+        // asks for exactly what it names, since compiling that is the point of it. Otherwise one
+        // that has to compile also covers the rest of the flush that would. A replacement
         // shader may leave techniques out, and then the smallest one it has that covers them
         // draws instead.
         private int PickTechnique(int features) {
@@ -4471,10 +4472,25 @@ namespace Apos.Shapes {
             if (_warmupFeatures == 0) {
                 int best = Smallest(features, _compiled);
                 if (best >= 0) return best;
+                int shared = Smallest(features | MissingFeatures(), _available);
+                if (shared >= 0) return shared;
             }
             int pick = Smallest(features, _available);
             if (pick < 0) throw new InvalidOperationException($"The effect has no technique that can draw {(ShapeFeatures)features}.");
             return pick;
+        }
+        // The features of every run in the flush that no compiled technique covers.
+        private int MissingFeatures() {
+            int missing = 0;
+            for (int r = 0; r < _runCount; r++) {
+                int endQuad = (r + 1 < _runCount ? _runs[r + 1].FirstIndex : _indexCount) / 6;
+                int q = _runs[r].FirstIndex / 6;
+                if (q == endQuad) continue;
+                int features = _runs[r].ClipCount > 0 ? (int)ShapeFeatures.Clips : 0;
+                for (; q < endQuad; q++) features |= QuadFeatures(q);
+                if (Smallest(features, _compiled) < 0) missing |= features;
+            }
+            return missing;
         }
         // The smallest compiled technique for a stretch of a run that draws with whole, or whole
         // itself, which is about to compile if it hasn't.

@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `DrawRectangle` and `BorderRectangle` have a default `thickness` of 1, and `DrawRectangle` has square corners by default.
 - Creating a `ShapeBatch` is faster once the shader has compiled.
+- The first frame that draws several kinds of shapes stutters less.
 - Textures have to be premultiplied with `BlendState.Additive` and `BlendState.NonPremultiplied`, like with the default.
 - Using a `ShapeFont` after disposing it throws an `ObjectDisposedException`.
 
