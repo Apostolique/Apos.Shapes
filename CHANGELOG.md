@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The first border gradient a game draws compiles about twice as fast on OpenGL, unless it uses a palette or a ramp. The assembly is about 200 KB larger for it.
+
 ### Fixed
 
 - A batch no longer throws when a replacement shader has a technique for each shape in it but none for all of them together.
