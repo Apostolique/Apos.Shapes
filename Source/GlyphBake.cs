@@ -97,6 +97,19 @@ namespace Apos.Shapes {
         internal int HeaderCount => Bands * 4;
         // Baked with the long lists, which only the shader versions with dense text read.
         internal bool Dense => MaxCurves > GlyphBake.MaxCurves;
+        // Hands over a block's array for the next bake to write over, or null when it isn't exactly
+        // the size asked for. The glyph can't be seated after that. The entry it already has in a
+        // table stays good, since seating copied the texels.
+        internal float[]? TakeBandTexels(int length) => Take(ref BandTexels, length);
+        internal float[]? TakeCurveTexels(int length) => Take(ref CurveTexels, length);
+        private static float[]? Take(ref float[] texels, int length) {
+            if (texels.Length != length) return null;
+            float[] taken = texels;
+            Array.Clear(taken);
+            texels = Array.Empty<float>();
+            return taken;
+        }
+
         internal int BandTexelCount => BandTexels.Length >> 2;
         internal int CurveTexelCount => CurveTexels.Length >> 2;
 
@@ -173,10 +186,11 @@ namespace Apos.Shapes {
         }
 
         // Bakes an outline, given in design units in outline order, against the box and metrics
-        // the font reported for it. The curve list is sorted in place.
+        // the font reported for it. The curve list is sorted in place. old is a glyph nothing will
+        // draw again, whose arrays the bake writes over when they're the right size.
         internal static BakedGlyph Bake(
             List<GlyphCurve> curves, int glyph, int advance, int bearing,
-            int x1, int y1, int x2, int y2, int unitsPerEm, int maxCurves) {
+            int x1, int y1, int x2, int y2, int unitsPerEm, int maxCurves, BakedGlyph? old = null) {
 
             var g = new BakedGlyph(glyph) {
                 Advance = advance,
@@ -208,7 +222,8 @@ namespace Apos.Shapes {
                 curves[i] = c;
             }
 
-            var curveTexels = new float[(curves.Count + 1) * 2 * 4];
+            int curveLength = (curves.Count + 1) * 2 * 4;
+            float[] curveTexels = old?.TakeCurveTexels(curveLength) ?? new float[curveLength];
             Write(curveTexels, 0, PadP1, PadP2);
             Write(curveTexels, 1, PadP3, Vector2.Zero);
             for (int i = 0; i < curves.Count; i++) {
@@ -251,7 +266,8 @@ namespace Apos.Shapes {
             g.Transform = new Vector4(em * sx, em * sy, -x1 * sx, -y1 * sy);
 
             int heads = bands * 4;
-            var bandTexels = new float[heads * (1 + maxCurves) * 4];
+            int bandLength = heads * (1 + maxCurves) * 4;
+            float[] bandTexels = old?.TakeBandTexels(bandLength) ?? new float[bandLength];
 
             // Horizontal bands cut the glyph's Y extent into strips and the shader solves for
             // where each curve crosses the sample's scanline. Each is split along X at a line of

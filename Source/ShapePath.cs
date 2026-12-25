@@ -589,8 +589,11 @@ namespace Apos.Shapes {
             int x2 = (int)MathF.Ceiling(hix);
             int y2 = (int)MathF.Ceiling(hiy);
 
-            BakedGlyph glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.MaxCurves);
-            if (glyph.Clamped > 0) glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.DenseCurves);
+            // A path can't change while it's being drawn, so nothing reads the last bake's arrays
+            // anymore. The glyph itself is always a new one, since that's what the tables know it by.
+            BakedGlyph? old = _fill?.Glyph;
+            BakedGlyph glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.MaxCurves, old);
+            if (glyph.Clamped > 0) glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.DenseCurves, old);
             if (glyph.Clamped > 0) {
                 var contours = new List<List<GlyphCurve>>();
                 for (int s = 0; s < _starts.Count; s++) {
