@@ -4372,7 +4372,9 @@ namespace Apos.Shapes {
         // that needs fewer features than the run as a whole and covers enough of the screen
         // draws on its own with a smaller technique. The rest goes with its neighbors, so a few
         // dashed quads among solid ones don't each cost a draw call. runFeatures are the ones the
-        // whole run needs, which is its clips.
+        // whole run needs, which is its clips. A replacement shader may not have a technique that
+        // covers the whole run, so the run is cut where the features so far would stop being
+        // covered.
         private void DrawSplit(Texture2D? texture, int firstIndex, int indexCount, int runFeatures) {
             if (!_anyAvailable) {
                 DrawRange(texture, -1, firstIndex, indexCount);
@@ -4384,10 +4386,22 @@ namespace Apos.Shapes {
             for (int q = firstIndex / 6; q < endQuad; q++) {
                 int f = QuadFeatures(q) | runFeatures;
                 if (count > 0 && _stretches[count - 1].Features == f) continue;
+                if (count > 0 && (all | f) != all && Smallest(all | f, _available) < 0) {
+                    DrawStretches(texture, firstIndex, q * 6 - firstIndex, count, all);
+                    firstIndex = q * 6;
+                    count = 0;
+                    all = 0;
+                }
                 if (count == _stretches.Length) Array.Resize(ref _stretches, count * 2);
                 _stretches[count++] = new Stretch { Start = q, Features = f };
                 all |= f;
             }
+            DrawStretches(texture, firstIndex, endQuad * 6 - firstIndex, count, all);
+        }
+
+        // Draws the first count stretches, which use all these features between them.
+        private void DrawStretches(Texture2D? texture, int firstIndex, int indexCount, int count, int all) {
+            int endQuad = (firstIndex + indexCount) / 6;
             if (_warmupFeatures == 0) UsedFeatures |= (ShapeFeatures)all;
             int whole = PickTechnique(all);
             if (count == 1 || whole <= 0 || _warmupFeatures != 0) {

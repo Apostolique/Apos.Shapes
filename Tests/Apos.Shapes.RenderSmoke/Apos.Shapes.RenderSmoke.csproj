@@ -32,4 +32,20 @@
     <ProjectReference Include="../../Source/Apos.Shapes.KNI.csproj" />
   </ItemGroup>
 
+  <!-- A replacement shader for the check on batches it has no single technique for. -->
+  <PropertyGroup>
+    <MixedBatchShader>$(BaseIntermediateOutputPath)MixedBatch.knifx</MixedBatchShader>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(MixedBatchShader)" LogicalName="MixedBatch.knifx" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="CompileMixedBatchShader" BeforeTargets="BeforeBuild"
+          Inputs="MixedBatch.fx;../../Source/Content/apos-shapes.fx;$(MSBuildProjectFullPath);../../.config/dotnet-tools.json"
+          Outputs="$(MixedBatchShader)">
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Exec Command="dotnet tool run ShadowDuskCLI MixedBatch.fx &quot;$(MixedBatchShader)&quot; --target-runtime kni-knifx-v12" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+  </Target>
+
 </Project>

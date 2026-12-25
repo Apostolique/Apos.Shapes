@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Changed
 
 - Paths that change every frame take less CPU time and memory to draw.
+- The first border gradient a game draws stutters less on OpenGL.
+
+### Fixed
+
+- Batches no longer throw when a replacement shader has no single technique for all their shapes.
 
 ## [0.12.1-alpha] - 2026-12-24
 

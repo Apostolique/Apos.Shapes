@@ -48,6 +48,7 @@ internal sealed class SmokeGame : Game {
         LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
         UsedFeaturesNamesWhatDrew();
         PathChangedBetweenDrawsKeepsBoth();
+        MixedBatchDrawsWithoutOneTechnique();
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -294,6 +295,52 @@ internal sealed class SmokeGame : Game {
         Uses("border gradient", ShapeFeatures.BorderGradients, () => batch.BorderCircle(new Vector2(50, 50), 20, fade, 2f));
         Uses("palette", ShapeFeatures.Ramps, () => batch.FillCircle(new Vector2(50, 50), 20, palette));
         Uses("dashes", ShapeFeatures.Dashes, () => batch.BorderCircle(new Vector2(50, 50), 20, Color.Red, 2f, dash: new DashStyle(4f, 4f)));
+    }
+
+    // A batch with dashes and gradients in it, on a shader that has a technique for each but none
+    // for both. Overlaps make sure the shapes keep their order.
+    private void MixedBatchDrawsWithoutOneTechnique() {
+        using var stream = new MemoryStream();
+        typeof(SmokeGame).Assembly.GetManifestResourceStream("MixedBatch.knifx")!.CopyTo(stream);
+        using var effect = new Effect(GraphicsDevice, stream.ToArray());
+        var fade = new Gradient(new Vector2(20, 0), Color.Red, new Vector2(80, 0), Color.Blue);
+        var shapes = new Action<ShapeBatch>[] {
+            b => b.FillRectangle(new Vector2(5, 5), new Vector2(60, 60), Color.White),
+            b => b.BorderCircle(new Vector2(40, 40), 30, Color.Lime, 6f, dash: new DashStyle(8f, 8f)),
+            b => b.FillCircle(new Vector2(50, 50), 25, fade),
+            b => b.BorderRectangle(new Vector2(35, 35), new Vector2(50, 50), Color.Yellow, 6f, dash: new DashStyle(8f, 8f)),
+            b => b.FillCircle(new Vector2(75, 75), 15, fade),
+        };
+
+        Color[] apart = Draw(shapes.Length, i => shapes[i]);
+        string result;
+        bool same = false;
+        try {
+            Color[] together = Draw(1, _ => b => { foreach (var shape in shapes) shape(b); });
+            int different = together.Zip(apart).Count(p => p.First != p.Second);
+            same = different == 0;
+            result = $"{different} pixels differ";
+        } catch (InvalidOperationException e) {
+            result = e.Message;
+        }
+        GraphicsDevice.SetRenderTarget(null);
+        Check(same, $"a mixed batch draws what a batch per shape does ({result})");
+
+        Color[] Draw(int batches, Func<int, Action<ShapeBatch>> draw) {
+            using var target = new RenderTarget2D(GraphicsDevice, Height, Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(Color.Black);
+            using var batch = new ShapeBatch(GraphicsDevice, effect);
+            for (int i = 0; i < batches; i++) {
+                batch.Begin();
+                draw(i)(batch);
+                batch.End();
+            }
+            GraphicsDevice.SetRenderTarget(null);
+            var pixels = new Color[Height * Height];
+            target.GetData(pixels);
+            return pixels;
+        }
     }
 
     private Color[] Draw(RenderTargetUsage usage, Action<ShapeBatch> draw, Action<ShapeBatch>? before = null, BlendState? blend = null) {
