@@ -14,6 +14,7 @@ on:
 env:
   SOURCE1: Source/Apos.Shapes.csproj
   SOURCE2: Source/Apos.Shapes.KNI.csproj
+  SOURCE3: Source/Apos.Shapes.FNA.csproj
 
 jobs:
   build:
@@ -45,6 +46,7 @@ jobs:
       run: |
         dotnet pack ${{ env.SOURCE1 }} -c Release --include-source --include-symbols -o ./artifacts -p:Version=${{ env.TAGVERSION }}
         dotnet pack ${{ env.SOURCE2 }} -c Release --include-source --include-symbols -o ./artifacts -p:Version=${{ env.TAGVERSION }}
+        dotnet pack ${{ env.SOURCE3 }} -c Release --include-source --include-symbols -o ./artifacts -p:Version=${{ env.TAGVERSION }}
     - name: NuGet login
       uses: NuGet/login@v1
       id: nuget-login

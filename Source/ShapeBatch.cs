@@ -182,6 +182,8 @@ namespace Apos.Shapes {
             return backend == GraphicsBackend.DirectX11 || backend == GraphicsBackend.DirectX12
                 ? "Apos.Shapes.apos-shapes.kni.dx11.pack"
                 : "Apos.Shapes.apos-shapes.knifx.pack";
+#elif FNA
+            return "Apos.Shapes.apos-shapes.fna.pack";
 #else
             return GetActiveProfile() switch {
                 0 => "Apos.Shapes.apos-shapes.ogl.pack",
@@ -215,7 +217,7 @@ namespace Apos.Shapes {
             return n ^ InvertedFeatures;
         }
 
-#if !KNI
+#if !KNI && !FNA
         [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicProperties, "Microsoft.Xna.Framework.Graphics.Shader", "MonoGame.Framework")]
         private static int GetActiveProfile() {
             // MonoGame.Framework has the same assembly name for every platform, so ask
@@ -4471,7 +4473,7 @@ namespace Apos.Shapes {
                 effect.Ramp?.SetValue(_rampAtlas ?? _placeholder);
                 foreach (EffectPass pass in technique.Passes) {
                     pass.Apply();
-                    _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, firstIndex, indexCount / 3);
+                    DrawTriangles(firstIndex, indexCount / 3);
                 }
                 return;
             }
@@ -4495,8 +4497,17 @@ namespace Apos.Shapes {
                 _graphicsDevice.Textures[4] = _rampAtlas ?? _placeholder;
                 _graphicsDevice.SamplerStates[4] = SamplerState.PointClamp;
 
-                _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, firstIndex, indexCount / 3);
+                DrawTriangles(firstIndex, indexCount / 3);
             }
+        }
+
+        private void DrawTriangles(int firstIndex, int count) {
+#if FNA
+            // FNA only has the XNA overload, which also takes the range of vertices.
+            _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, _vertexBuffer.VertexCount, firstIndex, count);
+#else
+            _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, firstIndex, count);
+#endif
         }
 
         // The technique for a stretch that uses these features, by index, or -1 for a

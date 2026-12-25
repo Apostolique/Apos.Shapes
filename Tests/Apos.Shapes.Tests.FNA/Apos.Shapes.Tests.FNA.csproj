@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The tests in Apos.Shapes.Tests against the FNA build, plus the ones for its shader. It's a
+       project of its own because the two builds have the same types and share an obj folder. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- Apos.Shapes references FNA privately, so the vector types come from here. Nothing in
+         these tests creates a graphics device. -->
+    <PackageReference Include="FNA.SDL2" Version="25.2.0" />
+    <ProjectReference Include="../../Source/Apos.Shapes.FNA.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- These read the MonoGame packs. -->
+    <Compile Include="../Apos.Shapes.Tests/*.cs" Exclude="../Apos.Shapes.Tests/Dx12ShaderSignatureTests.cs;../Apos.Shapes.Tests/GlShaderPrecisionTests.cs;../Apos.Shapes.Tests/ShaderVersionTests.cs" />
+  </ItemGroup>
+
+</Project>

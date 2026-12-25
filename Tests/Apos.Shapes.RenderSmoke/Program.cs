@@ -6,9 +6,10 @@ using MonoGame.Extended;
 
 // Draws SVGs that used to draw nothing or streak, one pixel per document unit, and layers, and
 // checks pixels.
-using var game = new SmokeGame();
-game.Run();
-Environment.Exit(game.Failures == 0 ? 0 : 1);
+using (var game = new SmokeGame()) {
+    game.Run();
+    Environment.ExitCode = game.Failures == 0 ? 0 : 1;
+}
 
 internal sealed class SmokeGame : Game {
     private const int Height = 100;
@@ -25,7 +26,9 @@ internal sealed class SmokeGame : Game {
     }
 
     protected override void Draw(GameTime gameTime) {
+#if !FNA
         Console.WriteLine($"backend: {GraphicsDevice.Adapter.Backend}");
+#endif
 
         // A single shape a few times wider than it is tall. Its curves reach past what the
         // curve texture holds unless the shape is rescaled, and an element that wide used to be
@@ -48,9 +51,15 @@ internal sealed class SmokeGame : Game {
         LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
         UsedFeaturesNamesWhatDrew();
         PathChangedBetweenDrawsKeepsBoth();
+#if FNA
+        EveryVersionLoads();
+        FnaNamesWhatItLacks();
+        FnaWarmsUpWhatItCan();
+#else
         MixedBatchDrawsWithoutOneTechnique();
         WarmupCompilesWhatAMixedBatchNeeds();
         MissingFeatureIsNamed();
+#endif
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -295,10 +304,55 @@ internal sealed class SmokeGame : Game {
         });
         Uses("gradient", ShapeFeatures.Gradients, () => batch.FillCircle(new Vector2(50, 50), 20, fade));
         Uses("border gradient", ShapeFeatures.BorderGradients, () => batch.BorderCircle(new Vector2(50, 50), 20, fade, 2f));
+#if !FNA
         Uses("palette", ShapeFeatures.Ramps, () => batch.FillCircle(new Vector2(50, 50), 20, palette));
+#endif
         Uses("dashes", ShapeFeatures.Dashes, () => batch.BorderCircle(new Vector2(50, 50), 20, Color.Red, 2f, dash: new DashStyle(4f, 4f)));
     }
 
+#if FNA
+    // FNA translates the bytecode when a version loads, and refuses some that compiled. A warmup
+    // picks the smallest version that covers what it asks for, so asking for every mix loads all
+    // of them.
+    private void EveryVersionLoads() {
+        string? error = null;
+        using var batch = new ShapeBatch(GraphicsDevice, warmup: false);
+        for (int i = 0; i <= (int)ShapeFeatures.All && error is null; i++) {
+            var features = (ShapeFeatures)i;
+            if ((features & ShapeFeatures.Ramps) != 0) continue;
+            try {
+                batch.Warmup(features);
+            } catch (Exception e) {
+                error = $"{features}: {e.Message}";
+            }
+        }
+        Check(error is null, $"every version of the shader loads ({error})");
+    }
+
+    private void FnaNamesWhatItLacks() {
+        var fade = new Gradient(new Vector2(20, 0), Color.Red, new Vector2(80, 0), Color.Blue);
+        var palette = new Gradient(new Vector2(0, 0), new Vector2(50, 0), new Palette(new Vector3(0.5f), new Vector3(0.5f), new Vector3(1f), new Vector3(0f, 0.33f, 0.67f)));
+        var dash = new DashStyle(4f, 4f);
+        void Fails(string expected, Action<ShapeBatch> draw) {
+            using var batch = new ShapeBatch(GraphicsDevice);
+            batch.Begin();
+            draw(batch);
+            string? error = Error(batch.End);
+            Check(error == expected, $"a shape FNA can't draw says why ({error})");
+        }
+        Fails("This shader can't draw Ramps.", b => b.FillCircle(new Vector2(50, 50), 20, palette));
+        Fails("This shader can't draw Dashes, Gradients, EllipsesAndPaths on the same shape.", b => b.DrawEllipse(new Vector2(50, 50), 30, 20, fade, Color.Red, 2f, dash: dash));
+        Fails("This shader can't draw Dashes, BorderGradients, EllipsesAndPaths on the same shape.", b => b.DrawEllipse(new Vector2(50, 50), 30, 20, Color.Red, fade, 2f, dash: dash));
+    }
+
+    private void FnaWarmsUpWhatItCan() {
+        using var batch = new ShapeBatch(GraphicsDevice, warmup: false);
+        string? error = Error(() => batch.Warmup(ShapeFeatures.All & ~ShapeFeatures.Ramps));
+        Check(error is null, $"warmup takes features that no version has together ({error})");
+        error = Error(() => batch.Warmup(ShapeFeatures.All));
+        Check(error == "This shader can't draw Ramps.", $"warmup names the feature FNA lacks ({error})");
+    }
+#else
     // A batch with dashes and gradients in it, on a shader that has a technique for each but none
     // for both. Overlaps make sure the shapes keep their order.
     private void MixedBatchDrawsWithoutOneTechnique() {
@@ -372,6 +426,8 @@ internal sealed class SmokeGame : Game {
         Fails("This shader can't draw EllipsesAndPaths.", b => b.DrawEllipse(new Vector2(50, 50), 30, 20, fade, Color.Red));
         Fails("This shader can't draw Dashes, Gradients on the same shape.", b => b.DrawCircle(new Vector2(50, 50), 30, fade, Color.Red, 2f, dash: new DashStyle(4f, 4f)));
     }
+
+#endif
 
     private static string? Error(Action action) {
         try {

@@ -19,7 +19,11 @@ jobs:
         dotnet-version: '10.0.x'
     - name: Test
       run: dotnet test Tests/Apos.Shapes.Tests -c Release
+    - name: Test FNA
+      run: dotnet test Tests/Apos.Shapes.Tests.FNA -c Release
     - name: Pack Apos.Shapes
       run: dotnet pack Source/Apos.Shapes.csproj -c Release --include-source --include-symbols
     - name: Pack Apos.Shapes.KNI
       run: dotnet pack Source/Apos.Shapes.KNI.csproj -c Release --include-source --include-symbols
+    - name: Pack Apos.Shapes.FNA
+      run: dotnet pack Source/Apos.Shapes.FNA.csproj -c Release --include-source --include-symbols

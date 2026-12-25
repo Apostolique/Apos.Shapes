@@ -20,21 +20,20 @@ using System.Threading.Tasks;
 // The versions are mostly the same code over again, which is what the packing is for: versions
 // compressed together see the code each repeats from the others. MonoGame's are Brotli, all in one
 // chunk, which unpacks fast enough to take whole. Brotli doesn't run in a browser though, so KNI's,
-// which cover WebGL, go through a pass that turns long repeats into references and then through
-// gzip; see Lz below. That unpacks slower, so the versions that share the costlier features go in
+// which cover WebGL, and FNA's go through a pass that turns long repeats into references and then
+// through gzip; see Lz below. That unpacks slower, so the versions that share the costlier features go in
 // chunks of their own, and a game only unpacks the ones it draws from.
 //
 // The layers' shader has a single version, which "layers" packs the same way under the name 0.
 //
-// Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]
-const string usage = "Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]";
-if (args.Length < 7 || args[0] is not ("build" or "layers") || args[3] is not ("gl" or "bytecode") || args[4] is not ("brotli" or "lz")) {
+// Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode|fna> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]
+const string usage = "Usage: ShaderPack <build|layers> <shader.fx> <output> <gl|bytecode|fna> <brotli|lz> <vs model> <ps model> [ShadowDusk options...]";
+if (args.Length < 7 || args[0] is not ("build" or "layers") || args[3] is not ("gl" or "bytecode" or "fna") || args[4] is not ("brotli" or "lz")) {
     Console.Error.WriteLine(usage);
     return 1;
 }
 string shader = Path.GetFullPath(args[1]);
 string output = Path.GetFullPath(args[2]);
-bool gl = args[3] == "gl";
 bool brotli = args[4] == "brotli";
 string vsModel = args[5];
 string psModel = args[6];
@@ -43,7 +42,11 @@ string[] options = args[7..];
 string work = output + ".parts";
 Directory.CreateDirectory(work);
 bool layers = args[0] == "layers";
-int[] versions = layers ? [Variants.Name(0)] : (gl ? Variants.Gl() : Variants.Bytecode()).ToArray();
+int[] versions = layers ? [Variants.Name(0)] : (args[3] switch {
+    "gl" => Variants.Gl(),
+    "fna" => Variants.Fna(),
+    _ => Variants.Bytecode(),
+}).ToArray();
 var compiled = new byte[versions.Length][];
 string? failure = null;
 Parallel.For(0, versions.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i => {
@@ -143,6 +146,21 @@ static class Variants {
             int rare = f & (BorderGradients | Ramps);
             if (rare != 0 && (rare == Ramps || (f & Gradients) == 0)) continue;
             if ((f & DenseText) != 0 && f != 255 && ((f & Text) == 0 || (f & Dashes) != 0)) continue;
+            yield return f;
+        }
+    }
+
+    // The versions FNA can load. It takes shader model 3 at most, which allows 32 temporary
+    // registers, and ShadowDusk refuses a version that needs more. Ramps never fit, and neither
+    // do dashes with either gradient on ellipses and paths. Dashes, both gradients, text and
+    // clips are one register over together. A batch splits a mix that has no version, so all
+    // that's lost is what a single shape can't have. Clips add little to a compile, so every
+    // version has them. The rest goes like GL.
+    public static IEnumerable<int> Fna() {
+        foreach (int f in Gl()) {
+            if ((f & Clips) == 0 || (f & Ramps) != 0) continue;
+            if ((f & Dashes) != 0 && (f & Gradients) != 0 && (f & Shapes) != 0) continue;
+            if ((f & (Dashes | BorderGradients | Text)) == (Dashes | BorderGradients | Text)) continue;
             yield return f;
         }
     }

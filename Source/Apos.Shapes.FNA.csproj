@@ -1,0 +1,114 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0</TargetFrameworks>
+
+    <PackageId>Apos.Shapes.FNA</PackageId>
+    <Description>Shape rendering in FNA.</Description>
+    <PackageTags>gamedev;fna;shapes</PackageTags>
+
+    <Authors>Jean-David Moisan</Authors>
+    <Copyright>Copyright 2026</Copyright>
+
+    <RepositoryUrl>https://github.com/Apostolique/Apos.Shapes</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Apostolique/Apos.Shapes</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <RepositoryType>git</RepositoryType>
+
+    <PackageIcon>Icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);FNA</DefineConstants>
+    <!-- The glyph baker reads outlines through stb_truetype, whose interface is pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- FNA isn't on nuget.org and games bring their own, so this is only to compile against: a
+         build of it that someone else published. A game's FNA can be newer than this one but not
+         older. The name is about native libraries this doesn't use, so SDL3 works too. -->
+    <PackageReference Include="FNA.SDL2" Version="25.2.0" PrivateAssets="All" IncludeAssets="compile" />
+    <!-- Reads the glyph outlines the shader solves. -->
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests check what a document bakes into, which needs no graphics device. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Apos.Shapes.Tests.FNA</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../Images/Icon.png" Pack="true" PackagePath="" />
+    <None Include="../THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="" />
+    <None Include="$(BaseIntermediateOutputPath)README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <AposShaderDir>$(BaseIntermediateOutputPath)shaders/</AposShaderDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AposShaderPack Include="fna" />
+    <EmbeddedResource Include="@(AposShaderPack->'$(AposShaderDir)apos-shapes.%(Identity).pack')" LogicalName="Apos.Shapes.%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="@(AposShaderPack->'$(AposShaderDir)apos-layers.%(Identity).pack')" LogicalName="Apos.Shapes.%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="CompileAposShader" BeforeTargets="BeforeBuild"
+          Inputs="Content/apos-shapes.fx;../Tools/ShaderPack/Program.cs;$(MSBuildProjectFullPath);../.config/dotnet-tools.json"
+          Outputs="@(AposShaderPack->'$(AposShaderDir)apos-shapes.%(Identity).pack')">
+    <MakeDir Directories="$(AposShaderDir)" />
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <!-- ShaderPack builds every version of the shader for a backend and packs them; see there.
+         FNA translates the same shader model 3 bytecode for whatever it runs on. -->
+    <PropertyGroup>
+      <_AposShaderPack>dotnet run --project ../Tools/ShaderPack/ShaderPack.csproj -c Release -- build Content/apos-shapes.fx</_AposShaderPack>
+    </PropertyGroup>
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-shapes.fna.pack&quot; fna lz vs_3_0 ps_3_0 /Profile:FNA" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+  </Target>
+
+  <!-- The small shader behind layers, packed on its own so that games without them never load it. -->
+  <Target Name="CompileAposLayersShader" BeforeTargets="BeforeBuild"
+          Inputs="Content/apos-layers.fx;../Tools/ShaderPack/Program.cs;$(MSBuildProjectFullPath);../.config/dotnet-tools.json"
+          Outputs="@(AposShaderPack->'$(AposShaderDir)apos-layers.%(Identity).pack')">
+    <MakeDir Directories="$(AposShaderDir)" />
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <PropertyGroup>
+      <_AposShaderPack>dotnet run --project ../Tools/ShaderPack/ShaderPack.csproj -c Release -- layers Content/apos-layers.fx</_AposShaderPack>
+    </PropertyGroup>
+    <Exec Command="$(_AposShaderPack) &quot;$(AposShaderDir)apos-layers.fna.pack&quot; fna lz vs_3_0 ps_3_0 /Profile:FNA" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
+  </Target>
+
+  <!-- The packed copy of the readme needs absolute image URLs: nuget.org only renders
+       images from trusted hosts and can't resolve repo-relative paths. A release run links to
+       its own tag, so later image changes don't reach older versions. -->
+  <Target Name="PrepareNuGetReadme" BeforeTargets="GenerateNuspec">
+    <MakeDir Directories="$(BaseIntermediateOutputPath)" />
+    <PropertyGroup>
+      <_NuGetReadmeRef>main</_NuGetReadmeRef>
+      <_NuGetReadmeRef Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(GITHUB_REF_TYPE)' == 'tag'">$(GITHUB_REF_NAME)</_NuGetReadmeRef>
+      <!-- '%' and ';' are MSBuild-escaped so WriteLinesToFile keeps them literal. -->
+      <_NuGetReadme>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../README.md').Replace('](./Images/', '](https://raw.githubusercontent.com/Apostolique/Apos.Shapes/$(_NuGetReadmeRef)/Images/').Replace('%', '%25').Replace(';', '%3B'))</_NuGetReadme>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)README.md" Lines="$(_NuGetReadme)" Overwrite="true" />
+  </Target>
+
+  <ItemGroup>
+    <SourceRoot Include="$(MSBuildThisFileDirectory)/" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.0.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+</Project>
