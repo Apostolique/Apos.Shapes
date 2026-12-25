@@ -28,8 +28,9 @@ namespace Apos.Shapes {
     // Band block, 4 * Bands * (1 + MaxCurves) texels, .rg used:
     //   [0, 2 * Bands)          horizontal band headers, two per band row.
     //   [2 * Bands, 4 * Bands)  vertical band headers, two per band column.
-    //   the rest                one curve list per header, in header order, each exactly
-    //                           MaxCurves texels long.
+    //   the rest                room for one curve list per header, in header order, each
+    //                           exactly MaxCurves texels long. A band that fits in one list has
+    //                           both its headers point at the first, and the second goes unread.
     // Each band is split in two at a line of the other axis's band grid. The first of its two
     // headers is for the samples before the split, which cast their ray backwards, the second
     // for the ones after it, which cast it forwards. A header is (curve count, curve list
@@ -96,6 +97,19 @@ namespace Apos.Shapes {
         internal int HeaderCount => Bands * 4;
         // Baked with the long lists, which only the shader versions with dense text read.
         internal bool Dense => MaxCurves > GlyphBake.MaxCurves;
+        // Hands over a block's array for the next bake to write over, or null when it isn't exactly
+        // the size asked for. The glyph can't be seated after that. The entry it already has in a
+        // table stays good, since seating copied the texels.
+        internal float[]? TakeBandTexels(int length) => Take(ref BandTexels, length);
+        internal float[]? TakeCurveTexels(int length) => Take(ref CurveTexels, length);
+        private static float[]? Take(ref float[] texels, int length) {
+            if (texels.Length != length) return null;
+            float[] taken = texels;
+            Array.Clear(taken);
+            texels = Array.Empty<float>();
+            return taken;
+        }
+
         internal int BandTexelCount => BandTexels.Length >> 2;
         internal int CurveTexelCount => CurveTexels.Length >> 2;
 
@@ -150,11 +164,33 @@ namespace Apos.Shapes {
         private static readonly Vector2 PadP2 = new Vector2(-1.52f, -1.52f);
         private static readonly Vector2 PadP3 = new Vector2(-1.5f, -1.5f);
 
+        // What a bake works in and throws away after. Each thread keeps its own, so a path that's
+        // rebuilt every frame doesn't allocate it again, and paths can still bake on any thread.
+        internal sealed class Scratch {
+            [ThreadStatic]
+            private static Scratch? _mine;
+            internal static Scratch Mine => _mine ??= new Scratch();
+
+            // The whole outline, for a caller to gather its curves in. A bake leaves it alone.
+            internal readonly List<GlyphCurve> Curves = new();
+            internal readonly List<GlyphCurve>[] Rows = new List<GlyphCurve>[MaxBands];
+            internal readonly List<GlyphCurve>[] Columns = new List<GlyphCurve>[MaxBands];
+            internal float[] Mins = Array.Empty<float>();
+            internal float[] Maxs = Array.Empty<float>();
+
+            internal void Fit(int curves) {
+                if (Mins.Length >= curves) return;
+                Mins = new float[curves * 2];
+                Maxs = new float[curves * 2];
+            }
+        }
+
         // Bakes an outline, given in design units in outline order, against the box and metrics
-        // the font reported for it. The curve list is sorted in place.
+        // the font reported for it. The curve list is sorted in place. old is a glyph nothing will
+        // draw again, whose arrays the bake writes over when they're the right size.
         internal static BakedGlyph Bake(
             List<GlyphCurve> curves, int glyph, int advance, int bearing,
-            int x1, int y1, int x2, int y2, int unitsPerEm, int maxCurves) {
+            int x1, int y1, int x2, int y2, int unitsPerEm, int maxCurves, BakedGlyph? old = null) {
 
             var g = new BakedGlyph(glyph) {
                 Advance = advance,
@@ -186,7 +222,8 @@ namespace Apos.Shapes {
                 curves[i] = c;
             }
 
-            var curveTexels = new float[(curves.Count + 1) * 2 * 4];
+            int curveLength = (curves.Count + 1) * 2 * 4;
+            float[] curveTexels = old?.TakeCurveTexels(curveLength) ?? new float[curveLength];
             Write(curveTexels, 0, PadP1, PadP2);
             Write(curveTexels, 1, PadP3, Vector2.Zero);
             for (int i = 0; i < curves.Count; i++) {
@@ -209,7 +246,13 @@ namespace Apos.Shapes {
             // until the longest list fits is what guarantees the shader's fixed loop covers
             // every band. Band membership does not depend on the order the curves are in, so
             // the trial runs before the sorts do.
-            while (Longest(curves, bands, x1, y1, sizeX, sizeY, margin) > maxCurves && bands < MaxBands) {
+            Scratch scratch = Scratch.Mine;
+            scratch.Fit(curves.Count);
+            List<GlyphCurve>[] rows = scratch.Rows;
+            List<GlyphCurve>[] columns = scratch.Columns;
+            float[] mins = scratch.Mins;
+            float[] maxs = scratch.Maxs;
+            while (!Fits(curves, bands, x1, y1, sizeX, sizeY, margin, maxCurves, rows, columns, mins, maxs) && bands < MaxBands) {
                 bands = Math.Min(MaxBands, bands * 2);
             }
 
@@ -223,7 +266,8 @@ namespace Apos.Shapes {
             g.Transform = new Vector4(em * sx, em * sy, -x1 * sx, -y1 * sy);
 
             int heads = bands * 4;
-            var bandTexels = new float[heads * (1 + maxCurves) * 4];
+            int bandLength = heads * (1 + maxCurves) * 4;
+            float[] bandTexels = old?.TakeBandTexels(bandLength) ?? new float[bandLength];
 
             // Horizontal bands cut the glyph's Y extent into strips and the shader solves for
             // where each curve crosses the sample's scanline. Each is split along X at a line of
@@ -231,16 +275,11 @@ namespace Apos.Shapes {
             // Vertical bands cut the X extent and the shader swaps the axes to reuse the same
             // solver, so the same runs on Y.
             int at = heads;
-            var buckets = new List<GlyphCurve>[bands];
-            var mins = new float[curves.Count];
-            var maxs = new float[curves.Count];
-            Bucket(curves, true, y1, dimY, bands, buckets);
             for (int b = 0; b < bands; b++) {
-                at = Fill(g, bandTexels, 2 * b, at, buckets[b], mins, maxs, horizontal: true, x1, dimX, bands, margin, maxCurves);
+                at = Fill(g, bandTexels, 2 * b, at, rows[b], mins, maxs, horizontal: true, x1, dimX, bands, margin, maxCurves);
             }
-            Bucket(curves, false, x1, dimX, bands, buckets);
             for (int b = 0; b < bands; b++) {
-                at = Fill(g, bandTexels, 2 * (bands + b), at, buckets[b], mins, maxs, horizontal: false, y1, dimY, bands, margin, maxCurves);
+                at = Fill(g, bandTexels, 2 * (bands + b), at, columns[b], mins, maxs, horizontal: false, y1, dimY, bands, margin, maxCurves);
             }
             g.BandTexels = bandTexels;
             return g;
@@ -348,12 +387,30 @@ namespace Apos.Shapes {
             return horizontal ? MathF.Max(MathF.Max(c.P1.X, c.P2.X), c.P3.X) : MathF.Max(MathF.Max(c.P1.Y, c.P2.Y), c.P3.Y);
         }
 
+        // The two orders a crowded band is sorted in, per axis. Kept so a sort doesn't allocate.
+        private static readonly Comparison<GlyphCurve> NearestX = (a, b) => Min(a, true).CompareTo(Min(b, true));
+        private static readonly Comparison<GlyphCurve> NearestY = (a, b) => Min(a, false).CompareTo(Min(b, false));
+        private static readonly Comparison<GlyphCurve> FarthestX = (a, b) => Max(b, true).CompareTo(Max(a, true));
+        private static readonly Comparison<GlyphCurve> FarthestY = (a, b) => Max(b, false).CompareTo(Max(a, false));
+
         // Writes one band's two headers and their padded curve lists, and returns where the next
         // list starts. members are the band's curves, which it sorts. Offsets are relative to the
         // block; seating makes them absolute.
         private static int Fill(
             BakedGlyph g, float[] texels, int header, int at, List<GlyphCurve> members, float[] mins, float[] maxs,
             bool horizontal, float splitStart, int splitDim, int bands, int margin, int maxCurves) {
+
+            // A band that fits whole has nothing to drop, so both halves read the one list and
+            // where the split falls doesn't matter: the shader adds up every curve in the list,
+            // in any order, and one behind the ray adds nothing.
+            if (members.Count <= maxCurves) {
+                for (int i = 0; i < maxCurves; i++) {
+                    Write(texels, at + i, new Vector2(i < members.Count ? members[i].Texel : 0f, 0f), Vector2.Zero);
+                }
+                Write(texels, header, new Vector2(members.Count + 32 * (bands / 2), at), Vector2.Zero);
+                Write(texels, header + 1, new Vector2(members.Count, at), Vector2.Zero);
+                return at + 2 * maxCurves;
+            }
 
             var (split, _, _) = Split(members, horizontal, splitStart, splitDim, bands, margin, mins, maxs);
             float splitAt = splitStart + split * splitDim;
@@ -362,7 +419,7 @@ namespace Apos.Shapes {
             // Before the split, rays run backwards, so the list keeps the curves whose near end
             // comes first: one that has to lose its tail loses the ones furthest along, which
             // only the samples right at the split reach.
-            members.Sort((a, b) => Min(a, horizontal).CompareTo(Min(b, horizontal)));
+            members.Sort(horizontal ? NearestX : NearestY);
             int count = 0;
             foreach (GlyphCurve c in members) {
                 if (Min(c, horizontal) > splitAt + margin) continue;
@@ -380,7 +437,7 @@ namespace Apos.Shapes {
             // After it they run forwards, so the curves whose far end comes last go first, and
             // a list that has to lose its tail loses the ones furthest back, whose coverage and
             // weight terms clamp to zero anyway.
-            members.Sort((a, b) => Max(b, horizontal).CompareTo(Max(a, horizontal)));
+            members.Sort(horizontal ? FarthestX : FarthestY);
             count = 0;
             foreach (GlyphCurve c in members) {
                 if (Max(c, horizontal) < splitAt - margin) continue;
@@ -411,24 +468,27 @@ namespace Apos.Shapes {
             return MathF.Min(MathF.Min(a, b), d) <= hi && MathF.Max(MathF.Max(a, b), d) >= lo;
         }
 
-        // The longest curve list any half of the 2 * bands bands would hold, each split the
-        // way Fill splits it.
-        private static int Longest(List<GlyphCurve> curves, int bands, int x1, int y1, int sizeX, int sizeY, int margin) {
+        // Sorts the curves into 2 * bands bands and says whether every half of them, split the way
+        // Fill splits it, holds maxCurves or fewer. Only a band with more than that needs its
+        // split worked out.
+        private static bool Fits(
+            List<GlyphCurve> curves, int bands, int x1, int y1, int sizeX, int sizeY, int margin, int maxCurves,
+            List<GlyphCurve>[] rows, List<GlyphCurve>[] columns, float[] mins, float[] maxs) {
+
             int dimX = (sizeX + bands - 1) / bands;
             int dimY = (sizeY + bands - 1) / bands;
-            int longest = 0;
-            var buckets = new List<GlyphCurve>[bands];
-            var mins = new float[curves.Count];
-            var maxs = new float[curves.Count];
+            Bucket(curves, true, y1, dimY, bands, rows);
+            Bucket(curves, false, x1, dimX, bands, columns);
             for (int axis = 0; axis < 2; axis++) {
                 bool horizontal = axis == 0;
-                Bucket(curves, horizontal, horizontal ? y1 : x1, horizontal ? dimY : dimX, bands, buckets);
+                List<GlyphCurve>[] buckets = horizontal ? rows : columns;
                 for (int b = 0; b < bands; b++) {
+                    if (buckets[b].Count <= maxCurves) continue;
                     var (split, before, after) = Split(buckets[b], horizontal, horizontal ? x1 : y1, horizontal ? dimX : dimY, bands, margin, mins, maxs);
-                    longest = Math.Max(longest, Math.Max(split > 0 ? before : 0, split < bands ? after : 0));
+                    if ((split > 0 && before > maxCurves) || (split < bands && after > maxCurves)) return false;
                 }
             }
-            return longest;
+            return true;
         }
 
         // Each band's curves, which are the ones Crosses puts in it. A curve can only cross the

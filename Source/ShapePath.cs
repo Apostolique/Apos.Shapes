@@ -571,50 +571,60 @@ namespace Apos.Shapes {
             float unit = MathF.Max(max.X - min.X, max.Y - min.Y) * 0.5f;
             if (!(unit > 0f) || !float.IsFinite(unit)) return null;
             float k = Grid / unit;
-            Vector2 Design(Vector2 p) => new((p.X - center.X) * k, (center.Y - p.Y) * k);
 
-            var contours = new List<List<GlyphCurve>>();
-            for (int s = 0; s < _starts.Count; s++) {
-                int count = QuadCount(s);
-                if (count == 0) continue;
-                var contour = new List<GlyphCurve>(count + 1);
-                for (int i = 0; i < count; i++) {
-                    PathQuad q = _quads[_starts[s] + i];
-                    contour.Add(new GlyphCurve { P1 = Design(q.P1), P2 = Design(q.P2), P3 = Design(q.P3) });
-                }
-                // Every outline is closed for filling, whether or not Close said so.
-                Vector2 first = contour[0].P1;
-                Vector2 last = contour[^1].P3;
-                if (last != first) {
-                    contour.Add(new GlyphCurve { P1 = last, P2 = (last + first) * 0.5f, P3 = first });
-                }
-                contours.Add(contour);
-            }
-            if (contours.Count == 0) return null;
+            List<GlyphCurve> flat = GlyphBake.Scratch.Mine.Curves;
+            flat.Clear();
+            for (int s = 0; s < _starts.Count; s++) AddContour(s, center, k, flat);
+            if (flat.Count == 0) return null;
 
             float lox = float.MaxValue, hix = float.MinValue, loy = float.MaxValue, hiy = float.MinValue;
-            var flat = new List<GlyphCurve>();
-            foreach (List<GlyphCurve> contour in contours) {
-                foreach (GlyphCurve c in contour) {
-                    lox = MathF.Min(lox, MathF.Min(c.P1.X, MathF.Min(c.P2.X, c.P3.X)));
-                    hix = MathF.Max(hix, MathF.Max(c.P1.X, MathF.Max(c.P2.X, c.P3.X)));
-                    loy = MathF.Min(loy, MathF.Min(c.P1.Y, MathF.Min(c.P2.Y, c.P3.Y)));
-                    hiy = MathF.Max(hiy, MathF.Max(c.P1.Y, MathF.Max(c.P2.Y, c.P3.Y)));
-                }
-                flat.AddRange(contour);
+            foreach (GlyphCurve c in flat) {
+                lox = MathF.Min(lox, MathF.Min(c.P1.X, MathF.Min(c.P2.X, c.P3.X)));
+                hix = MathF.Max(hix, MathF.Max(c.P1.X, MathF.Max(c.P2.X, c.P3.X)));
+                loy = MathF.Min(loy, MathF.Min(c.P1.Y, MathF.Min(c.P2.Y, c.P3.Y)));
+                hiy = MathF.Max(hiy, MathF.Max(c.P1.Y, MathF.Max(c.P2.Y, c.P3.Y)));
             }
             int x1 = (int)MathF.Floor(lox);
             int y1 = (int)MathF.Floor(loy);
             int x2 = (int)MathF.Ceiling(hix);
             int y2 = (int)MathF.Ceiling(hiy);
 
-            BakedGlyph glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.MaxCurves);
-            if (glyph.Clamped > 0) glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.DenseCurves);
+            // A path can't change while it's being drawn, so nothing reads the last bake's arrays
+            // anymore. The glyph itself is always a new one, since that's what the tables know it by.
+            BakedGlyph? old = _fill?.Glyph;
+            BakedGlyph glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.MaxCurves, old);
+            if (glyph.Clamped > 0) glyph = GlyphBake.Bake(flat, 0, 0, 0, x1, y1, x2, y2, Grid, GlyphBake.DenseCurves, old);
             if (glyph.Clamped > 0) {
+                var contours = new List<List<GlyphCurve>>();
+                for (int s = 0; s < _starts.Count; s++) {
+                    if (QuadCount(s) == 0) continue;
+                    var contour = new List<GlyphCurve>(QuadCount(s) + 1);
+                    AddContour(s, center, k, contour);
+                    contours.Add(contour);
+                }
                 glyph.Tiles = GlyphBake.Tile(contours, 0, x1, y1, x2, y2, Grid, glyph.Clamped);
             }
             if (!glyph.HasOutline && glyph.Tiles == null) return null;
             return new PathFill(glyph, center, unit);
+        }
+
+        // One outline's curves on the design grid, added to the list. Every outline is closed for
+        // filling, whether or not Close said so.
+        private void AddContour(int outline, Vector2 center, float k, List<GlyphCurve> into) {
+            Vector2 Design(Vector2 p) => new((p.X - center.X) * k, (center.Y - p.Y) * k);
+
+            int count = QuadCount(outline);
+            if (count == 0) return;
+            int start = into.Count;
+            for (int i = 0; i < count; i++) {
+                PathQuad q = _quads[_starts[outline] + i];
+                into.Add(new GlyphCurve { P1 = Design(q.P1), P2 = Design(q.P2), P3 = Design(q.P3) });
+            }
+            Vector2 first = into[start].P1;
+            Vector2 last = into[^1].P3;
+            if (last != first) {
+                into.Add(new GlyphCurve { P1 = last, P2 = (last + first) * 0.5f, P3 = first });
+            }
         }
     }
 
