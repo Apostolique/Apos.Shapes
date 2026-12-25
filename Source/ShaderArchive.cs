@@ -70,7 +70,7 @@ namespace Apos.Shapes {
                 }
             }
             byte[] effect = unpacked.AsSpan(offset, length).ToArray();
-            UseHighpFloats(effect);
+            UseHighp(effect);
             return effect;
         }
 
@@ -113,17 +113,22 @@ namespace Apos.Shapes {
         }
 
         /// <summary>
-        /// ShadowDusk declares the GL pixel shader mediump, which phones run as 16-bit floats that
-        /// can't hold pixel distances, so nothing draws. Swaps in highp, padded to keep lengths intact.
+        /// ShadowDusk can declare the GL pixel shader mediump, and it leaves the textures at GLSL ES's
+        /// default of lowp. Phones run both as 16-bit floats. Those can't hold pixel distances, so
+        /// nothing draws, or the places of a glyph's curves, so letters break. Swaps in highp for
+        /// both, padded to keep lengths intact.
         /// </summary>
-        private static void UseHighpFloats(byte[] bytes) {
-            ReadOnlySpan<byte> mediump = "precision mediump float;"u8;
-            ReadOnlySpan<byte> highp = "precision highp float;  "u8;
+        private static void UseHighp(byte[] bytes) {
+            ReadOnlySpan<byte> declared = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\nprecision highp int;\n#else\nprecision mediump float;\nprecision mediump int;\n#endif\n"u8;
+            ReadOnlySpan<byte> highp = "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"u8;
             Span<byte> rest = bytes;
             int i;
-            while ((i = rest.IndexOf(mediump)) >= 0) {
-                highp.CopyTo(rest[i..]);
-                rest = rest[(i + highp.Length)..];
+            while ((i = rest.IndexOf(declared)) >= 0) {
+                Span<byte> header = rest.Slice(i, declared.Length);
+                header.Fill((byte)' ');
+                highp.CopyTo(header);
+                header[^1] = (byte)'\n';
+                rest = rest[(i + declared.Length)..];
             }
         }
 

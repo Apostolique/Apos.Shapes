@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Dashed chamfers keep their border's thickness next to a deep cut.
 - Very thin triangles are antialiased.
 - Shapes far from the world's origin have cleaner edges when zoomed in.
+- Text and SVG drawings no longer come out broken on phones.
 
 ## [0.12.0-alpha] - 2026-12-23
 
