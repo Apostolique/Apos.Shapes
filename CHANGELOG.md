@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+- Nothing yet!
+
+## [0.12.1-alpha] - 2026-12-24
+
 ### Fixed
 
 - Long dashes, like the ones in a progress ring, no longer move in small steps.
@@ -593,7 +597,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Everything!
 
-[Unreleased]: https://github.com/Apostolique/Apos.Shapes/compare/v0.12.0-alpha...HEAD
+[Unreleased]: https://github.com/Apostolique/Apos.Shapes/compare/v0.12.1-alpha...HEAD
+[0.12.1-alpha]: https://github.com/Apostolique/Apos.Shapes/compare/v0.12.0-alpha...v0.12.1-alpha
 [0.12.0-alpha]: https://github.com/Apostolique/Apos.Shapes/compare/v0.11.1...v0.12.0-alpha
 [0.11.1]: https://github.com/Apostolique/Apos.Shapes/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Apostolique/Apos.Shapes/compare/v0.10.1...v0.11.0
