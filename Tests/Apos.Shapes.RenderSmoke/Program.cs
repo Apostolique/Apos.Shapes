@@ -47,6 +47,7 @@ internal sealed class SmokeGame : Game {
         LayersKeepTheTarget(RenderTargetUsage.PreserveContents);
         LayersKeepTheTarget(RenderTargetUsage.DiscardContents);
         UsedFeaturesNamesWhatDrew();
+        PathChangedBetweenDrawsKeepsBoth();
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -191,6 +192,31 @@ internal sealed class SmokeGame : Game {
         Color alone = Get(px, Height, 20, 50);
         Color overlap = Get(px, Height, 50, 50);
         Check(Math.Abs(alone.R - 128) <= 2 && alone == overlap, $"layer fades as one ({alone} alone, {overlap} where two overlap)");
+    }
+
+    // One path drawn, rebuilt and drawn again before anything reaches the GPU. Twice over, so the
+    // second time writes over arrays an earlier bake left behind.
+    private void PathChangedBetweenDrawsKeepsBoth() {
+        var path = new ShapePath();
+        void Box(float width, float height) {
+            path.Clear();
+            path.MoveTo(Vector2.Zero);
+            path.LineTo(new Vector2(width, 0));
+            path.LineTo(new Vector2(width, height));
+            path.LineTo(new Vector2(0, height));
+            path.Close();
+        }
+        for (int i = 0; i < 2; i++) {
+            Color[] px = Draw(RenderTargetUsage.PreserveContents, batch => {
+                Box(80, 20);
+                batch.FillPath(path, new Vector2(10, 5), Color.Red);
+                Box(20, 60);
+                batch.FillPath(path, new Vector2(10, 35), Color.Red);
+            });
+            Check(AllRed(px, Height, 10, 5, 90, 25, margin: 2) && IsBlack(Get(px, Height, 50, 30))
+                && AllRed(px, Height, 10, 35, 30, 95, margin: 2) && IsBlack(Get(px, Height, 60, 60)),
+                "a path changed between two draws draws both");
+        }
     }
 
     // The edge of a blurred square sits at half, and it's as soft on every side.
