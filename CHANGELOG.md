@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Fixed
+
+- `Warmup` no longer throws when a replacement shader has a technique for each feature but none for all of them together.
+- The error for a shape the shader can't draw only names the features in the way.
 
 ## [0.12.2-alpha] - 2026-12-25
 

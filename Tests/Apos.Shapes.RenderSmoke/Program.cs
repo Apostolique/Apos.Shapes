@@ -49,6 +49,8 @@ internal sealed class SmokeGame : Game {
         UsedFeaturesNamesWhatDrew();
         PathChangedBetweenDrawsKeepsBoth();
         MixedBatchDrawsWithoutOneTechnique();
+        WarmupCompilesWhatAMixedBatchNeeds();
+        MissingFeatureIsNamed();
 
         Console.WriteLine(Failures == 0 ? "PASS" : $"FAIL: {Failures} check(s) failed");
         Exit();
@@ -300,9 +302,7 @@ internal sealed class SmokeGame : Game {
     // A batch with dashes and gradients in it, on a shader that has a technique for each but none
     // for both. Overlaps make sure the shapes keep their order.
     private void MixedBatchDrawsWithoutOneTechnique() {
-        using var stream = new MemoryStream();
-        typeof(SmokeGame).Assembly.GetManifestResourceStream("MixedBatch.knifx")!.CopyTo(stream);
-        using var effect = new Effect(GraphicsDevice, stream.ToArray());
+        using Effect effect = MixedBatchEffect();
         var fade = new Gradient(new Vector2(20, 0), Color.Red, new Vector2(80, 0), Color.Blue);
         var shapes = new Action<ShapeBatch>[] {
             b => b.FillRectangle(new Vector2(5, 5), new Vector2(60, 60), Color.White),
@@ -340,6 +340,45 @@ internal sealed class SmokeGame : Game {
             var pixels = new Color[Height * Height];
             target.GetData(pixels);
             return pixels;
+        }
+    }
+
+    private Effect MixedBatchEffect() {
+        using var stream = new MemoryStream();
+        typeof(SmokeGame).Assembly.GetManifestResourceStream("MixedBatch.knifx")!.CopyTo(stream);
+        return new Effect(GraphicsDevice, stream.ToArray());
+    }
+
+    // UsedFeatures can name features that no single technique has, and it's made to go to Warmup.
+    private void WarmupCompilesWhatAMixedBatchNeeds() {
+        using Effect effect = MixedBatchEffect();
+        using var batch = new ShapeBatch(GraphicsDevice, effect, warmup: false);
+        Check(Error(() => batch.Warmup(ShapeFeatures.Dashes | ShapeFeatures.Gradients)) is null, "warmup takes features that no technique has together");
+        string? error = Error(() => batch.Warmup(ShapeFeatures.Dashes | ShapeFeatures.Text));
+        Check(error == "This shader can't draw Text.", $"warmup names a feature the shader doesn't have ({error})");
+    }
+
+    // The error has to say which feature is in the way, since a shape can use several.
+    private void MissingFeatureIsNamed() {
+        using Effect effect = MixedBatchEffect();
+        var fade = new Gradient(new Vector2(20, 0), Color.Red, new Vector2(80, 0), Color.Blue);
+        void Fails(string expected, Action<ShapeBatch> draw) {
+            using var batch = new ShapeBatch(GraphicsDevice, effect);
+            batch.Begin();
+            draw(batch);
+            string? error = Error(batch.End);
+            Check(error == expected, $"a shape the shader can't draw says why ({error})");
+        }
+        Fails("This shader can't draw EllipsesAndPaths.", b => b.DrawEllipse(new Vector2(50, 50), 30, 20, fade, Color.Red));
+        Fails("This shader can't draw Dashes, Gradients on the same shape.", b => b.DrawCircle(new Vector2(50, 50), 30, fade, Color.Red, 2f, dash: new DashStyle(4f, 4f)));
+    }
+
+    private static string? Error(Action action) {
+        try {
+            action();
+            return null;
+        } catch (InvalidOperationException e) {
+            return e.Message;
         }
     }
 

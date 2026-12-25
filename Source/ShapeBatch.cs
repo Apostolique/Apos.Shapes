@@ -105,13 +105,15 @@ namespace Apos.Shapes {
             DepthStencilState depthStencilState = _graphicsDevice.DepthStencilState;
             RasterizerState rasterizerState = _graphicsDevice.RasterizerState;
 
-            _warmupFeatures = (int)features;
-            try {
-                Begin();
-                FillCircle(new Vector2(-8f, -8f), 1f, Color.White); // Outside the viewport, so it writes no pixels.
-                End();
-            } finally {
-                _warmupFeatures = 0;
+            foreach (int together in Coverable((int)features)) {
+                _warmupFeatures = together;
+                try {
+                    Begin();
+                    FillCircle(new Vector2(-8f, -8f), 1f, Color.White); // Outside the viewport, so it writes no pixels.
+                    End();
+                } finally {
+                    _warmupFeatures = 0;
+                }
             }
 
             _graphicsDevice.BlendState = blendState;
@@ -129,7 +131,8 @@ namespace Apos.Shapes {
         /// <see cref="ShapeFeatures"/>, and each one compiles the first time something draws with
         /// it. Pass every feature the game draws in the same batch: a batch with dashes and text
         /// in it draws with a version that has both. Once a version has compiled, a batch that
-        /// needs less draws with it rather than waiting on a smaller one.
+        /// needs less draws with it rather than waiting on a smaller one. When no version has all
+        /// of them, this compiles the ones a batch with them in it can draw with.
         ///
         /// The constructor warms up the version with none of them by default. A driver can leave
         /// part of the compile for the next present, so when the draw was slow enough to have
@@ -138,7 +141,7 @@ namespace Apos.Shapes {
         /// </remarks>
         /// <param name="features">The features to compile the shader with.</param>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="features"/> isn't a mix of <see cref="ShapeFeatures"/> values.</exception>
-        /// <exception cref="InvalidOperationException">Called between <see cref="Begin"/> and <see cref="End"/>.</exception>
+        /// <exception cref="InvalidOperationException">Called between <see cref="Begin"/> and <see cref="End"/>, or the shader can't draw one of the features.</exception>
         public void Warmup(ShapeFeatures features = ShapeFeatures.None) {
             CheckFeatures(features, nameof(features));
             if (_graphicsDevice.GetRenderTargets().Length > 0) return;
@@ -4512,8 +4515,36 @@ namespace Apos.Shapes {
                 if (shared >= 0) return shared;
             }
             int pick = Smallest(features, _available);
-            if (pick < 0) throw new InvalidOperationException($"The effect has no technique that can draw {(ShapeFeatures)features}.");
+            if (pick < 0) throw CannotDraw(features);
             return pick;
+        }
+        // Names only the features that are in the way, not everything the shape uses.
+        private InvalidOperationException CannotDraw(int features) {
+            for (int bit = 1; bit < FeatureSets; bit <<= 1) {
+                if (Smallest(features & ~bit, _available) < 0) features &= ~bit;
+            }
+            string together = (features & (features - 1)) != 0 ? " on the same shape" : "";
+            return new InvalidOperationException($"This shader can't draw {(ShapeFeatures)features}{together}.");
+        }
+        // The largest mixes of these features that some technique covers. That's all of them
+        // together, unless the shader leaves techniques out.
+        private List<int> Coverable(int features) {
+            var mixes = new List<int>();
+            if (!_anyAvailable || Smallest(features, _available) >= 0) {
+                mixes.Add(features);
+                return mixes;
+            }
+            int covered = 0;
+            for (int i = 0; i < FeatureSets; i++) {
+                if (!_available[i]) continue;
+                int mix = i & features;
+                covered |= mix;
+                if (mixes.Exists(m => (m & mix) == mix)) continue;
+                mixes.RemoveAll(m => (m & mix) == m);
+                mixes.Add(mix);
+            }
+            if (covered != features) throw CannotDraw(features);
+            return mixes;
         }
         // The features of every run in the flush that no compiled technique covers.
         private int MissingFeatures() {
