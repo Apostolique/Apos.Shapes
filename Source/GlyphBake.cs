@@ -151,6 +151,27 @@ namespace Apos.Shapes {
         private static readonly Vector2 PadP2 = new Vector2(-1.52f, -1.52f);
         private static readonly Vector2 PadP3 = new Vector2(-1.5f, -1.5f);
 
+        // What a bake works in and throws away after. Each thread keeps its own, so a path that's
+        // rebuilt every frame doesn't allocate it again, and paths can still bake on any thread.
+        internal sealed class Scratch {
+            [ThreadStatic]
+            private static Scratch? _mine;
+            internal static Scratch Mine => _mine ??= new Scratch();
+
+            // The whole outline, for a caller to gather its curves in. A bake leaves it alone.
+            internal readonly List<GlyphCurve> Curves = new();
+            internal readonly List<GlyphCurve>[] Rows = new List<GlyphCurve>[MaxBands];
+            internal readonly List<GlyphCurve>[] Columns = new List<GlyphCurve>[MaxBands];
+            internal float[] Mins = Array.Empty<float>();
+            internal float[] Maxs = Array.Empty<float>();
+
+            internal void Fit(int curves) {
+                if (Mins.Length >= curves) return;
+                Mins = new float[curves * 2];
+                Maxs = new float[curves * 2];
+            }
+        }
+
         // Bakes an outline, given in design units in outline order, against the box and metrics
         // the font reported for it. The curve list is sorted in place.
         internal static BakedGlyph Bake(
@@ -210,13 +231,13 @@ namespace Apos.Shapes {
             // until the longest list fits is what guarantees the shader's fixed loop covers
             // every band. Band membership does not depend on the order the curves are in, so
             // the trial runs before the sorts do.
-            var mins = new float[curves.Count];
-            var maxs = new float[curves.Count];
-            List<GlyphCurve>[] rows, columns;
-            while (true) {
-                rows = new List<GlyphCurve>[bands];
-                columns = new List<GlyphCurve>[bands];
-                if (Fits(curves, bands, x1, y1, sizeX, sizeY, margin, maxCurves, rows, columns, mins, maxs) || bands >= MaxBands) break;
+            Scratch scratch = Scratch.Mine;
+            scratch.Fit(curves.Count);
+            List<GlyphCurve>[] rows = scratch.Rows;
+            List<GlyphCurve>[] columns = scratch.Columns;
+            float[] mins = scratch.Mins;
+            float[] maxs = scratch.Maxs;
+            while (!Fits(curves, bands, x1, y1, sizeX, sizeY, margin, maxCurves, rows, columns, mins, maxs) && bands < MaxBands) {
                 bands = Math.Min(MaxBands, bands * 2);
             }
 
@@ -350,6 +371,12 @@ namespace Apos.Shapes {
             return horizontal ? MathF.Max(MathF.Max(c.P1.X, c.P2.X), c.P3.X) : MathF.Max(MathF.Max(c.P1.Y, c.P2.Y), c.P3.Y);
         }
 
+        // The two orders a crowded band is sorted in, per axis. Kept so a sort doesn't allocate.
+        private static readonly Comparison<GlyphCurve> NearestX = (a, b) => Min(a, true).CompareTo(Min(b, true));
+        private static readonly Comparison<GlyphCurve> NearestY = (a, b) => Min(a, false).CompareTo(Min(b, false));
+        private static readonly Comparison<GlyphCurve> FarthestX = (a, b) => Max(b, true).CompareTo(Max(a, true));
+        private static readonly Comparison<GlyphCurve> FarthestY = (a, b) => Max(b, false).CompareTo(Max(a, false));
+
         // Writes one band's two headers and their padded curve lists, and returns where the next
         // list starts. members are the band's curves, which it sorts. Offsets are relative to the
         // block; seating makes them absolute.
@@ -376,7 +403,7 @@ namespace Apos.Shapes {
             // Before the split, rays run backwards, so the list keeps the curves whose near end
             // comes first: one that has to lose its tail loses the ones furthest along, which
             // only the samples right at the split reach.
-            members.Sort((a, b) => Min(a, horizontal).CompareTo(Min(b, horizontal)));
+            members.Sort(horizontal ? NearestX : NearestY);
             int count = 0;
             foreach (GlyphCurve c in members) {
                 if (Min(c, horizontal) > splitAt + margin) continue;
@@ -394,7 +421,7 @@ namespace Apos.Shapes {
             // After it they run forwards, so the curves whose far end comes last go first, and
             // a list that has to lose its tail loses the ones furthest back, whose coverage and
             // weight terms clamp to zero anyway.
-            members.Sort((a, b) => Max(b, horizontal).CompareTo(Max(a, horizontal)));
+            members.Sort(horizontal ? FarthestX : FarthestY);
             count = 0;
             foreach (GlyphCurve c in members) {
                 if (Max(c, horizontal) < splitAt - margin) continue;
