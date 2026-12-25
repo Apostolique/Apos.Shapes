@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Fixed
+
+- A batch no longer throws when a replacement shader has a technique for each shape in it but none for all of them together.
 
 ## [0.12.1-alpha] - 2026-12-24
 
