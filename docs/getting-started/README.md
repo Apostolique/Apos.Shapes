@@ -17,6 +17,15 @@ You can find other ways to install it on the [NuGet page](https://www.nuget.org/
 
 The library ships with a precompiled shader that is embedded in its assembly. Nothing gets added to your content pipeline and no shader compiler (or Wine on Linux / macOS) is needed. The minimum supported MonoGame version is 3.8.4.
 
+### FNA
+
+With [FNA](https://github.com/FNA-XNA/FNA), install `Apos.Shapes.FNA` instead. Your project brings its own FNA, version 25.02 or newer. FNA only takes smaller shaders, so it can't draw:
+
+* Palettes, ramps, and color ramps. That includes SVG gradients, unless they have two stops at the ends.
+* Dashes on an ellipse or a path that has a gradient. That includes SVG strokes.
+
+Drawing one of those throws an `InvalidOperationException` that names the features. `RectangleF` and `Matrix3x2` come with the package, in the `MonoGame.Extended` namespace.
+
 ## Setup
 
 Import the library with:

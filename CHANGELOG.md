@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
-- Nothing yet!
+### Added
+
+- FNA support, in the Apos.Shapes.FNA package. It has everything but palettes, ramps, color ramps, and dashes on ellipses and paths that have a gradient.
+
+### Fixed
+
+- `Warmup` no longer throws when a replacement shader has a technique for each feature but none for all of them together.
+- The error for a shape the shader can't draw only names the features in the way.
 
 ## [0.12.2-alpha] - 2026-12-25
 

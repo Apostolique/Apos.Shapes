@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The checks in Apos.Shapes.RenderSmoke on FNA, plus the ones for what FNA lacks. It also loads
+    every version of the shader, since FNA can refuse one that compiled.
+
+    Run it with "dotnet run" from this folder, in Release. FNA3D_FORCE_DRIVER picks the driver:
+    OpenGL, D3D11 or SDLGPU.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);FNA</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Apos.Shapes.RenderSmoke/Program.cs" />
+    <!-- The same build of FNA as Apos.Shapes.FNA.csproj compiles against, but newer and with the native libraries. -->
+    <PackageReference Include="FNA.SDL3" Version="25.7.1" />
+    <ProjectReference Include="../../Source/Apos.Shapes.FNA.csproj" />
+  </ItemGroup>
+
+</Project>

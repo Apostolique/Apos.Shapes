@@ -1,5 +1,5 @@
 # Apos.Shapes
-Shape rendering library for MonoGame and KNI.
+Shape rendering library for MonoGame, KNI, and FNA.
 
 [![Discord](https://img.shields.io/discord/355231098122272778.svg)](https://discord.gg/MonoGame) [![NuGet](https://img.shields.io/nuget/v/Apos.Shapes.svg)](https://www.nuget.org/packages/Apos.Shapes/) [![NuGet](https://img.shields.io/nuget/dt/Apos.Shapes.svg)](https://www.nuget.org/packages/Apos.Shapes/)
 
@@ -30,6 +30,7 @@ Special thanks to [Inigo Quilez](https://iquilezles.org/) for doing a lot of the
 * One batch for everything. Shapes, text, drawings, and textures mix in any order
 * Precompiled shaders embedded in the assembly using [ShadowDusk](https://github.com/kaltinril/ShadowDusk), in a small version for each mix of features so a game only waits on compiling what it draws. No need for Wine to build on Linux or macOS.
 * Works with MonoGame 3.8.4+ and [KNI](https://github.com/kniengine/kni), on desktop, mobile, and in the browser
+* Works with [FNA](https://github.com/FNA-XNA/FNA) through `Apos.Shapes.FNA`, [without a few features](https://apostolique.github.io/Apos.Shapes/getting-started/#fna)
 
 ## Documentation
 

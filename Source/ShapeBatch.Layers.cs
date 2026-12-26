@@ -613,7 +613,7 @@ namespace Apos.Shapes {
                 pass.Apply();
                 // DirectX 11 only knows the texture by its unit, like DrawRange's fallback.
                 if (_layerTexture == null) _graphicsDevice.Textures[0] = from;
-                _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, _indexCount, 2);
+                DrawTriangles(_indexCount, 2);
             }
         }
 
